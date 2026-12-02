@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<!--
+  Hi Niraj! This is an HTML file. HTML describes WHAT is on the page.
+  This whole grey block is a "comment": the browser ignores it.
+  Comments are notes for humans. Read them as you go.
+-->
+<html lang="en">
+
+  <!-- The <head> holds info ABOUT the page. It isn't shown on screen. -->
+  <head>
+    <meta charset="UTF-8">                                                  <!-- lets the page use any letter or emoji -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">  <!-- makes it look right on phones -->
+    <title>Niraj | Learning how tech works</title>                          <!-- text shown on the browser tab -->
+    <link rel="stylesheet" href="style.css">                                <!-- pulls in our design file -->
+  </head>
+
+  <!-- The <body> holds everything you actually SEE. -->
+  <body>
+
+    <!-- A "header" section at the top of the page -->
+    <header>
+      <h1>Hi, I'm Niraj 👋</h1>   <!-- h1 = the biggest, most important heading -->
+      <p class="tagline">I'm learning how tech actually works, one line of code at a time.</p>
+    </header>
+
+    <!-- <main> holds the main content. -->
+    <main>
+
+      <!-- A "section" groups related content together. -->
+      <section class="card">
+        <h2>About me</h2>         <!-- h2 = a smaller heading -->
+        <p>
+          I've always been into tech. Now I want to look under the hood:
+          how computers think, how websites get built, and how the apps I use every day work.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>What I'm curious about</h2>
+        <!-- <ul> is an "unordered list" (bullet points). Each <li> is one item. -->
+        <ul>
+          <li>💻 How code turns into things you can see and click</li>
+          <li>🌐 How the internet moves information around the world</li>
+          <li>⚙️ What's going on inside a computer</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>My learning log</h2>
+        <!-- <ol> is an "ordered list" (numbered). Add a line here every time you learn something! -->
+        <ol>
+          <li>Created my first GitHub repo ✅</li>
+          <li>Built this web page with HTML and CSS ✅</li>
+        </ol>
+      </section>
+
+      <!-- A tiny taste of JavaScript (the "behavior" language). -->
+      <section class="card">
+        <h2>Try it</h2>
+        <button id="fact-button">Show me a tech fact</button>
+        <p id="fact-text"></p>
+      </section>
+
+    </main>
+
+    <footer>
+      <p>Made by Niraj · Built from scratch</p>
+    </footer>
+
+    <!--
+      Everything inside <script> is JavaScript. It makes the page DO things.
+      Don't worry about understanding all of it yet. That's Project #2!
+    -->
+    <script>
+      // A list of facts. Square brackets [ ] make a list, called an "array".
+      const facts = [
+        "The first computer 'bug' was a real moth found stuck in a computer in 1947.",
+        "Everything a computer does comes down to 1s and 0s, called binary.",
+        "The first website ever made is still online: info.cern.ch",
+        "A web page like this one is just a text file. The browser turns it into what you see.",
+        "Your phone has millions of times more computing power than the computers that guided Apollo 11 to the Moon."
+      ];
+
+      // Find the button and the empty paragraph on the page by their "id".
+      const button = document.getElementById("fact-button");
+      const factText = document.getElementById("fact-text");
+
+      // When the button is clicked, run the code inside { }.
+      button.addEventListener("click", function () {
+        // Pick a random position in the list...
+        const randomIndex = Math.floor(Math.random() * facts.length);
+        // ...and put that fact into the paragraph.
+        factText.textContent = facts[randomIndex];
+      });
+    </script>
+
+  </body>
+</html>

@@ -1,0 +1,90 @@
+/*
+  This is CSS. CSS controls how the page LOOKS.
+  Each block works the same way:
+
+    WHO-to-style {
+      property: value;
+    }
+
+  Try changing a value, save, and refresh the page to see what happens!
+*/
+
+/* Variables: name your colors once and reuse them everywhere. */
+:root {
+  --blue: #1e5eff;          /* your blue */
+  --marine-green: #00a896;  /* your marine green */
+  --dark: #0b1d33;          /* deep navy for text */
+  --light: #f2fbfa;         /* soft background */
+  --white: #ffffff;
+}
+
+/* "body" = the whole page */
+body {
+  margin: 0;                                     /* remove the browser's default edge space */
+  font-family: system-ui, Arial, sans-serif;     /* the font */
+  background-color: var(--light);
+  color: var(--dark);
+  line-height: 1.6;                              /* space between lines of text */
+}
+
+/* The top banner: a blue to marine-green gradient */
+header {
+  background: linear-gradient(135deg, var(--blue), var(--marine-green));
+  color: var(--white);
+  text-align: center;
+  padding: 60px 20px;        /* space inside: 60px top/bottom, 20px left/right */
+}
+
+h1 {
+  margin: 0;
+  font-size: 2.5rem;         /* rem = relative to normal text size */
+}
+
+/* A dot "." means "anything with class=..." in the HTML */
+.tagline {
+  font-size: 1.2rem;
+  opacity: 0.9;              /* slightly see-through */
+}
+
+main {
+  max-width: 700px;          /* don't stretch too wide on big screens */
+  margin: 0 auto;            /* "auto" left/right = center it */
+  padding: 20px;
+}
+
+/* Each white box on the page */
+.card {
+  background-color: var(--white);
+  border-left: 6px solid var(--marine-green);
+  border-radius: 12px;                          /* rounded corners */
+  padding: 20px 24px;
+  margin: 20px 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);   /* soft shadow */
+}
+
+h2 {
+  color: var(--blue);
+  margin-top: 0;
+}
+
+button {
+  background-color: var(--blue);
+  color: var(--white);
+  border: none;
+  border-radius: 8px;
+  padding: 12px 20px;
+  font-size: 1rem;
+  cursor: pointer;           /* show the "hand" pointer on hover */
+}
+
+/* ":hover" = only when the mouse is over it */
+button:hover {
+  background-color: var(--marine-green);
+}
+
+footer {
+  text-align: center;
+  padding: 30px;
+  color: #5b6b7d;
+  font-size: 0.9rem;
+}
