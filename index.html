@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Jotbox</title>
+<meta name="claude:search" content="A phone app for tasks, chores and ideas. Speak or type a task and it is sorted into a coloured category tile with a priority. Also keeps receipt photos with appointment dates and calendar reminders. Similar to a to-do list or voice notes app.">
+<meta name="description" content="Speak a task, sort it into a category, and keep receipts with appointment reminders.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161d" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Jotbox">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="view" tabindex="-1"><h1>Jotbox</h1><p class="sub">Loading your tasks</p></main>
+
+<nav class="dock" aria-label="Add">
+  <button data-act="type"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg>Type</button>
+  <button class="mic" data-act="speak" aria-label="Speak a task"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+  <button data-act="new-receipt"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Receipt</button>
+</nav>
+
+<dialog id="taskDlg" aria-labelledby="taskTitle">
+  <form method="dialog" id="taskForm">
+    <header><h2 id="taskTitle" tabindex="-1" autofocus>New task</h2><button type="button" class="link" data-close>Cancel</button></header>
+    <div class="say">
+      <textarea id="taskText" rows="3" aria-label="Task" placeholder="What needs doing?"></textarea>
+      <button type="button" class="mic small" id="recBtn" aria-label="Start listening"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    </div>
+    <p id="recMsg" class="hint" role="status"></p>
+    <fieldset><legend>Category</legend><div id="taskCats" class="chips"></div></fieldset>
+    <fieldset><legend>Priority</legend><div class="seg" data-seg="taskPri"></div></fieldset>
+    <button class="primary">Save task</button>
+    <button type="button" class="danger" id="taskDel">Delete task</button>
+  </form>
+</dialog>
+
+<dialog id="catDlg" aria-labelledby="catTitle">
+  <form method="dialog" id="catForm">
+    <header><h2 id="catTitle" tabindex="-1" autofocus>New category</h2><button type="button" class="link" data-close>Cancel</button></header>
+    <label>Name<input id="catName" maxlength="40" required autocomplete="off"></label>
+    <fieldset><legend>Priority</legend><div class="seg" data-seg="catPri"></div></fieldset>
+    <fieldset><legend>Colour</legend><div id="catColors" class="swatches"></div></fieldset>
+    <button class="primary">Save category</button>
+    <button type="button" class="danger" id="catDel">Delete category</button>
+  </form>
+</dialog>
+
+<dialog id="recDlg" aria-labelledby="recTitle">
+  <form method="dialog" id="recForm">
+    <header><h2 id="recTitle" tabindex="-1" autofocus>New receipt</h2><button type="button" class="link" data-close>Cancel</button></header>
+    <img id="recPreview" alt="Receipt photo" hidden>
+    <div class="pair">
+      <label class="filebtn">Take photo<input type="file" id="camFile" accept="image/*" capture="environment"></label>
+      <label class="filebtn">Choose photo<input type="file" id="libFile" accept="image/*"></label>
+    </div>
+    <label>What is it for?<input id="recName" maxlength="120" required autocomplete="off" placeholder="Phone repair pickup"></label>
+    <div class="pair">
+      <label>Appointment date<input type="date" id="recDate"></label>
+      <label>Time<input type="time" id="recTime"></label>
+    </div>
+    <label>Remind me<select id="recLead">
+      <option value="0">At the appointment time</option><option value="30">30 minutes before</option>
+      <option value="60">1 hour before</option><option value="1440">1 day before</option></select></label>
+    <label>Notes<textarea id="recNotes" rows="2"></textarea></label>
+    <p id="recErr" class="error" role="alert"></p>
+    <button class="primary">Save receipt</button>
+    <button type="button" class="danger" id="recDel">Delete receipt</button>
+  </form>
+</dialog>
+
+<dialog id="calDlg" aria-labelledby="calTitle">
+  <header><h2 id="calTitle" tabindex="-1" autofocus>Set the reminder</h2><button type="button" class="link" data-close>Not now</button></header>
+  <p id="calWhat"></p>
+  <p>Add it to your calendar so your phone alerts you even when Jotbox is closed.</p>
+  <button class="primary" id="calPhone">Add to phone calendar</button>
+  <a class="secondary" id="calGoogle" target="_blank" rel="noopener">Add to Google Calendar</a>
+  <p class="hint" id="calHint"></p>
+</dialog>
+
+<dialog id="dueDlg" aria-labelledby="dueTitle">
+  <h2 id="dueTitle" tabindex="-1" autofocus>Appointment reminder</h2>
+  <p id="dueWhat"></p>
+  <button class="primary" id="dueOpen">View receipt</button>
+  <button class="secondary" data-close>Close</button>
+</dialog>
+
+<dialog id="photoDlg" aria-label="Receipt photo"><img id="photoBig" alt="Receipt photo"><button class="secondary" data-close autofocus>Close</button></dialog>
+<dialog id="askDlg" aria-labelledby="askText">
+  <h2 id="askText" tabindex="-1" autofocus></h2>
+  <button class="primary" id="askYes">Delete</button>
+  <button class="secondary" data-close>Cancel</button>
+</dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
