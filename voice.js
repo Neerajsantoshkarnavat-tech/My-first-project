@@ -17,7 +17,7 @@ export function listen({ onText, onEnd }) {
   rec.onerror = (e) => end(e.error);
   rec.onend = () => end(heard ? 'ok' : 'no-speech');
   // Some iPhone versions turn the mic on in home-screen apps but never return words.
-  timer = setTimeout(() => { end('no-speech'); rec.abort(); }, 10000);
+  timer = setTimeout(() => { end('no-speech'); rec.abort(); }, 7000);
   try { rec.start(); } catch { setTimeout(() => end('failed')); }
   return {
     stop() { rec.stop(); setTimeout(() => end(heard ? 'ok' : 'no-speech'), 1500); },
