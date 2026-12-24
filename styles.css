@@ -1,4 +1,5 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#11161d);--ink:light-dark(#17202b,#f1f4f7);--soft:light-dark(#5a6572,#a3afbc);--line:light-dark(#dfe4ea,#2b343f);--field:light-dark(#f2f4f7,#1c242e);--red:light-dark(#c42b1c,#ff8a7a);--mic:#e23d28;--dark:#17202b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -51,7 +52,7 @@ h2{font-size:22px;line-height:1.15;margin:0;font-weight:800}
 @keyframes pulse{0%{box-shadow:0 0 0 0 #e23d2899}100%{box-shadow:0 0 0 20px #e23d2800}}
 dialog{border:0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));margin:auto auto 0;width:100%;max-width:560px;max-height:92dvh;overflow:auto;border-radius:26px 26px 0 0;background:var(--bg);color:var(--ink)}
 dialog::backdrop{background:#0b0f14a6}
-dialog form,#calDlg[open],#dueDlg[open],#photoDlg[open]{display:grid;gap:14px}
+dialog form,#calDlg[open],#dueDlg[open],#photoDlg[open],#askDlg[open]{display:grid;gap:14px}
 dialog header{display:flex;justify-content:space-between;align-items:center}
 dialog p{margin:0}
 label{display:grid;gap:6px;font-weight:600}
@@ -77,3 +78,4 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0;margin-bot
 #toast{position:fixed;left:50%;bottom:calc(130px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 18px;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.mic.on{outline:4px solid var(--ink)}}
+body:not(.ready) .dock{visibility:hidden}

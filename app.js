@@ -1,4 +1,4 @@
-import * as db from './db.js';
+import * as db from './store.js';
 import { canListen, listen } from './voice.js';
 import { COLORS, guessCategory, soundsUrgent, byPriority, toTimestamp, toFields, buildIcs, googleUrl } from './lib.js';
 
@@ -30,7 +30,17 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3000);
 }
-const fail = (e) => { console.error(e); toast('That could not be saved. Your phone may be low on storage.'); };
+const fail = (e) => { console.error(e); toast(db.hosted ? 'That could not be saved. Check your connection and try again.' : 'That could not be saved. Your phone may be low on storage.'); };
+
+let answer;
+function ask(question, yes = 'Delete') {
+  $('askText').textContent = question;
+  $('askYes').textContent = yes;
+  $('askDlg').showModal();
+  return new Promise((resolve) => { answer = resolve; });
+}
+$('askYes').onclick = () => { answer(true); $('askDlg').close(); };
+$('askDlg').addEventListener('close', () => answer(false)); // no effect after a yes
 
 /* ---------- Screens ---------- */
 let photoUrls = [];
@@ -39,7 +49,7 @@ const currentCat = () => find('categories', route().replace(/^c-/, ''));
 const isDue = (r) => r.at && !r.done && r.at - r.lead * 60e3 <= Date.now();
 
 function render() {
-  photoUrls.forEach(URL.revokeObjectURL);
+  photoUrls.forEach(db.releaseUrl);
   photoUrls = [];
   const cat = currentCat();
   $('view').innerHTML = route() === 'receipts' ? receiptsView() : cat ? categoryView(cat) : homeView();
@@ -84,9 +94,9 @@ function receiptsView() {
     ${list.map((r) => {
       let thumb = '<span class="thumb" style="display:grid;place-items:center">No photo</span>';
       if (r.photo) {
-        const url = URL.createObjectURL(r.photo);
+        const url = db.photoUrl(r.photo);
         photoUrls.push(url);
-        thumb = `<button class="thumb" data-act="photo" data-id="${r.id}" aria-label="View photo for ${esc(r.title)}"><img src="${url}" alt=""></button>`;
+        thumb = `<button class="thumb" data-act="photo" data-id="${r.id}" aria-label="View photo for ${esc(r.title)}"><img src="${esc(url)}" alt=""></button>`;
       }
       return `<article class="rec">${thumb}<div class="info"><strong>${esc(r.title)}</strong>
         ${r.at ? `<p>${when(r.at)}${r.done ? ' (done)' : ''}</p>` : ''}${r.notes ? `<p class="sub">${esc(r.notes)}</p>` : ''}
@@ -155,7 +165,7 @@ function startVoice() {
       micState(false);
       $('recMsg').textContent = reason === 'ok' ? 'Check it, then save. Tap the mic to add more.'
         : reason === 'no-speech' ? `No words came through. Try again, or: ${KEYBOARD_TIP}`
-        : reason === 'not-allowed' ? `The microphone is blocked for this app. ${KEYBOARD_TIP}`
+        : reason === 'not-allowed' ? `The microphone isn't on here. If you just allowed it, tap the mic again. Otherwise: ${KEYBOARD_TIP}`
         : `Voice isn't available right now. ${KEYBOARD_TIP}`;
     },
   });
@@ -180,7 +190,7 @@ $('taskForm').onsubmit = async (e) => {
   try { await save('tasks', task); toast(`Saved to ${find('categories', task.cat).name}`); } catch (err) { fail(err); }
 };
 $('taskDel').onclick = async () => {
-  if (!confirm('Delete this task?')) return;
+  if (!await ask('Delete this task?')) return;
   $('taskDlg').close();
   await remove('tasks', draft.task.id).catch(fail);
 };
@@ -210,10 +220,11 @@ $('catForm').onsubmit = async (e) => {
 };
 $('catDel').onclick = async () => {
   const ids = state.tasks.filter((t) => t.cat === catEdit.id).map((t) => t.id);
-  if (!confirm(`Delete ${catEdit.name}${ids.length ? ` and its ${ids.length} task(s)` : ''}?`)) return;
+  if (!await ask(`Delete ${catEdit.name}${ids.length ? ` and its ${ids.length} task(s)` : ''}?`)) return;
   $('catDlg').close();
   try {
-    await db.delCategory(catEdit.id, ids);
+    for (const id of ids) await db.del('tasks', id);
+    await db.del('categories', catEdit.id);
     state.categories = state.categories.filter((c) => c.id !== catEdit.id);
     state.tasks = state.tasks.filter((t) => t.cat !== catEdit.id);
     location.hash = '';
@@ -224,8 +235,8 @@ $('catDel').onclick = async () => {
 /* ---------- Receipts ---------- */
 let recEdit = null, photo = null, photoJob = null, previewUrl;
 function showPreview() {
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  previewUrl = photo ? URL.createObjectURL(photo) : null;
+  db.releaseUrl(previewUrl);
+  previewUrl = photo ? db.photoUrl(photo) : null;
   $('recPreview').hidden = !photo;
   if (photo) $('recPreview').src = previewUrl; else $('recPreview').removeAttribute('src');
 }
@@ -286,19 +297,24 @@ $('recForm').onsubmit = async (e) => {
   if (moved) Object.assign(r, { done: false, alerted: false, inCalendar: false, rev: r.rev + 1 });
   $('recDlg').close();
   try {
+    if (photo !== (old?.photo || null)) {
+      toast('Saving photo');
+      r.photo = await db.savePhoto(photo);
+    }
     await save('receipts', r);
+    if (old?.photo && old.photo !== r.photo) db.dropPhoto(old.photo).catch(console.error);
     navigator.storage?.persist?.().catch(() => {}); // ask the phone not to clear saved photos
     if (moved) openCalendar(r, !!old?.inCalendar); else toast('Receipt saved');
   } catch (err) { fail(err); }
 };
 $('recDel').onclick = async () => {
-  if (!confirm('Delete this receipt and its photo? Any calendar event stays in your calendar.')) return;
+  if (!await ask('Delete this receipt and its photo? Any calendar event stays in your calendar.')) return;
   $('recDlg').close();
-  await remove('receipts', recEdit.id).catch(fail);
+  try { await remove('receipts', recEdit.id); await db.dropPhoto(recEdit.photo); } catch (err) { fail(err); }
 };
 
 let bigUrl;
-$('photoDlg').addEventListener('close', () => { $('photoBig').removeAttribute('src'); URL.revokeObjectURL(bigUrl); });
+$('photoDlg').addEventListener('close', () => { $('photoBig').removeAttribute('src'); db.releaseUrl(bigUrl); });
 
 /* ---------- Reminders ---------- */
 let calItem;
@@ -313,6 +329,20 @@ function openCalendar(r, moved) {
 const markInCalendar = () => save('receipts', { ...find('receipts', calItem.id), inCalendar: true }).catch(fail);
 $('calGoogle').onclick = () => { markInCalendar(); $('calDlg').close(); };
 $('calPhone').onclick = async () => {
+  if (db.hosted) {
+    try {
+      const downloads = await claude.use('downloads');
+      if (!downloads) throw new Error('unavailable');
+      await downloads.save({ filename: 'appointment.ics', data: buildIcs(calItem) });
+    } catch (err) {
+      if (err.code !== 'declined') $('calHint').textContent = 'The calendar file could not be saved here. Use Add to Google Calendar, or open Jotbox in your phone browser.';
+      return;
+    }
+    toast('Open the calendar file and tap Add');
+    $('calDlg').close();
+    markInCalendar();
+    return;
+  }
   const file = new File([buildIcs(calItem)], 'appointment.ics', { type: 'text/calendar' });
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (ios && navigator.standalone && navigator.canShare?.({ files: [file] })) {
@@ -357,28 +387,41 @@ const actions = {
   'edit-task': (id) => openTask(find('tasks', id), false),
   'clear-done': async () => {
     const done = state.tasks.filter((t) => t.cat === currentCat().id && t.done);
-    if (confirm(`Clear ${done.length} done task(s)?`)) for (const t of done) await remove('tasks', t.id);
+    if (await ask(`Clear ${done.length} done task(s)?`, 'Clear')) for (const t of done) await remove('tasks', t.id);
   },
   'new-receipt': () => openReceipt(null),
   'edit-receipt': (id) => openReceipt(find('receipts', id)),
   'receipt-done': (id) => { const r = find('receipts', id); return save('receipts', { ...r, done: !r.done }); },
   calendar: (id) => openCalendar(find('receipts', id), false),
-  photo: (id) => { bigUrl = URL.createObjectURL(find('receipts', id).photo); $('photoBig').src = bigUrl; $('photoDlg').showModal(); },
+  photo: (id) => { bigUrl = db.photoUrl(find('receipts', id).photo); $('photoBig').src = bigUrl; $('photoDlg').showModal(); },
 };
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (b) try { await actions[b.dataset.act](b.dataset.id); } catch (err) { fail(err); }
 });
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('view').focus({ preventScroll: true }); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); checkDue(); } });
-
-try {
-  for (const s of Object.keys(state)) state[s] = await db.all(s);
+async function load() {
+  const rows = await Promise.all(Object.keys(state).map(db.all));
+  Object.keys(state).forEach((s, i) => { state[s] = rows[i]; });
   render();
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  if (db.hosted) await load().catch(console.error); // pick up changes from another device
+  else render();
+  checkDue();
+});
+
+const notice = (msg) => { $('view').innerHTML = `<h1>Jotbox</h1><p class="empty">${msg}</p>`; };
+const slow = setTimeout(() => notice('Still loading your tasks. Check your connection.'), 10e3);
+try {
+  await load();
+  document.body.classList.add('ready');
   checkDue();
   setInterval(checkDue, 15e3);
 } catch (e) {
   console.error(e);
-  $('view').innerHTML = '<h1>Jotbox</h1><p class="empty">Storage is blocked. If you are in private browsing, open this page in a normal tab.</p>';
-}
-navigator.serviceWorker?.register('sw.js').catch(console.error);
+  notice(db.hosted ? 'Your tasks could not be loaded. Sign in to Claude, then reopen this page.'
+    : 'Storage is blocked. If you are in private browsing, open this page in a normal tab.');
+} finally { clearTimeout(slow); }
+if (!db.hosted) navigator.serviceWorker?.register('sw.js').catch(console.error);

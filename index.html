@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Jotbox</title>
+<meta name="claude:search" content="A phone app for tasks, chores and ideas. Speak or type a task and it is sorted into a coloured category tile with a priority. Also keeps receipt photos with appointment dates and calendar reminders. Similar to a to-do list or voice notes app.">
 <meta name="description" content="Speak a task, sort it into a category, and keep receipts with appointment reminders.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161d" media="(prefers-color-scheme: dark)">
@@ -14,7 +15,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<main id="view" tabindex="-1"></main>
+<main id="view" tabindex="-1"><h1>Jotbox</h1><p class="sub">Loading your tasks</p></main>
 
 <nav class="dock" aria-label="Add">
   <button data-act="type"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg>Type</button>
@@ -88,6 +89,11 @@
 </dialog>
 
 <dialog id="photoDlg" aria-label="Receipt photo"><img id="photoBig" alt="Receipt photo"><button class="secondary" data-close autofocus>Close</button></dialog>
+<dialog id="askDlg" aria-labelledby="askText">
+  <h2 id="askText" tabindex="-1" autofocus></h2>
+  <button class="primary" id="askYes">Delete</button>
+  <button class="secondary" data-close>Cancel</button>
+</dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>

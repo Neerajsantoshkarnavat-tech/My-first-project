@@ -6,7 +6,9 @@ A phone app for tasks, chores, ideas and receipts. It is a plain web app with no
 - **Categories as tiles:** each has a name, colour and priority. High priority tiles and tasks come first.
 - **Receipts:** save a photo with an appointment, then add it to the phone's calendar, which sends the alert.
 
-Data is stored only on the phone, in the browser. There is no account, sync or backup yet, so removing the app deletes its data. The browser may send speech to Apple or Google to turn it into text.
+It also runs as a private page on Claude. There, `store.js` saves to the owner's Claude account instead of the phone; the rest of this file describes installing it from GitHub Pages.
+
+When self-hosted, data is stored only on the phone, in the browser. There is no account, sync or backup yet, so removing the app deletes its data. The browser may send speech to Apple or Google to turn it into text.
 
 ## Put it on your phone
 
