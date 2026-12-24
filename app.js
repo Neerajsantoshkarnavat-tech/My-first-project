@@ -321,13 +321,20 @@ let bigUrl;
 $('photoDlg').addEventListener('close', () => { $('photoBig').removeAttribute('src'); db.releaseUrl(bigUrl); });
 
 /* ---------- Reminders ---------- */
+// iPhone opens its Add to Calendar screen only from Safari, not from an installed
+// app or a Claude page, where a calendar file just lands in the share menu.
+const PHONE_CALENDAR = !IOS || (!INSTALLED_IOS && !db.hosted);
+$('calPhone').hidden = !PHONE_CALENDAR;
+$('calGoogle').className = PHONE_CALENDAR ? 'secondary' : 'primary button';
 let calItem;
 function openCalendar(r, moved) {
   calItem = r;
   $('calWhat').textContent = `${r.title}, ${when(r.at)}`;
   $('calGoogle').href = googleUrl(r);
   $('calHint').textContent = (moved ? 'You changed the time, so delete the old event from your calendar. ' : '')
-    + 'Google Calendar uses its own default alert time.';
+    + (PHONE_CALENDAR ? '' : 'Tap Save in Google Calendar to finish. ')
+    + (r.lead ? `Google uses its own alert time, so change it there to ${$('recLead').querySelector(`[value="${r.lead}"]`).textContent.toLowerCase()}.`
+      : 'Google Calendar uses its own default alert time.');
   $('calDlg').showModal();
 }
 const markInCalendar = () => save('receipts', { ...find('receipts', calItem.id), inCalendar: true }).catch(fail);
@@ -348,19 +355,14 @@ $('calPhone').onclick = async () => {
     return;
   }
   const file = new File([buildIcs(calItem)], 'appointment.ics', { type: 'text/calendar' });
-  if (IOS && navigator.standalone && navigator.canShare?.({ files: [file] })) {
-    // Home-screen apps on iPhone can't open calendar files directly; the share sheet can.
-    try { await navigator.share({ files: [file] }); } catch { return; }
-  } else {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file);
-    if (!IOS) a.download = file.name; // Safari shows its Add to Calendar screen when not a download
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
-    toast('Open the calendar file and tap Add');
-  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  if (!IOS) a.download = file.name; // Safari shows its Add to Calendar screen when not a download
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+  toast('Open the calendar file and tap Add');
   $('calDlg').close();
   markInCalendar();
 };

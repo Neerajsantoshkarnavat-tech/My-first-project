@@ -4,7 +4,7 @@ A phone app for tasks, chores, ideas and receipts. It is a plain web app with no
 
 - **Speak a task:** tap the red microphone. The app picks a category from the words; you can change it before saving.
 - **Categories as tiles:** each has a name, colour and priority. High priority tiles and tasks come first.
-- **Receipts:** save a photo with an appointment, then add it to the phone's calendar, which sends the alert.
+- **Receipts:** save a photo with an appointment, then add it to a calendar, which sends the alert. The installed iPhone app offers Google Calendar only, because iPhone does not open calendar files from there.
 
 It also runs as a private page on Claude. There, `store.js` saves to the owner's Claude account instead of the phone; the rest of this file describes installing it from GitHub Pages.
 
