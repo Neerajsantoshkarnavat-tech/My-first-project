@@ -145,21 +145,14 @@ function openTask(task, speak) {
   pickCat(task?.cat || here?.id || fallback.id);
   seg.taskPriSet(task?.priority || 2);
   $('taskDlg').showModal();
-  if (speak && !useKeyboard.on) startVoice();
-  else if (!task) {
-    $('taskText').focus();
-    if (speak) $('recMsg').textContent = `Tap the microphone on your keyboard${IOS ? ' (bottom right)' : ''} and speak.`;
-  }
+  if (speak) startVoice(); else if (!task) $('taskText').focus();
 }
 
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const KEYBOARD_TIP = `Tap the text box, then tap the microphone on your keyboard${IOS ? ' (bottom right)' : ''} and speak.`;
-// Installed iPhone apps can turn the mic on yet never get any words. Once that
-// happens, the red button goes straight to the keyboard, whose dictation works.
-const useKeyboard = {
-  get on() { try { return IOS && navigator.standalone === true && localStorage.voice === 'keyboard'; } catch { return false; } },
-  set(v) { try { if (v) localStorage.voice = 'keyboard'; else delete localStorage.voice; } catch { /* not remembered */ } },
-};
+// Installed iPhone apps can turn the mic on yet never get any words; Safari itself does.
+const INSTALLED_IOS = IOS && navigator.standalone === true;
+const SAFARI_TIP = 'iPhone may be blocking voice in the installed app. Open Jotbox in Safari and tap the red button there.';
 function micState(on) {
   $('recBtn').classList.toggle('on', on);
   $('recBtn').setAttribute('aria-label', on ? 'Stop listening' : 'Start listening');
@@ -174,10 +167,8 @@ function startVoice() {
     onEnd(reason) {
       listening = null;
       micState(false);
-      if (reason === 'ok') useKeyboard.set(false);
-      else if (reason !== 'aborted') useKeyboard.set(true);
       $('recMsg').textContent = reason === 'ok' ? 'Check it, then save. Tap the mic to add more.'
-        : reason === 'no-speech' ? `No words came through. ${KEYBOARD_TIP}`
+        : reason === 'no-speech' ? `No words came through. ${INSTALLED_IOS ? SAFARI_TIP : `Tap the mic to try again, or: ${KEYBOARD_TIP}`}`
         : reason === 'not-allowed' ? `The microphone isn't on here. If you just allowed it, tap the mic again. Otherwise: ${KEYBOARD_TIP}`
         : `Voice isn't available right now (${reason}). ${KEYBOARD_TIP}`;
     },
