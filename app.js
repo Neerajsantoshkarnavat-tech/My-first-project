@@ -1,5 +1,6 @@
 import * as db from './store.js';
 import { canListen, listen } from './voice.js';
+import { readPhoto } from './scan.js';
 import { COLORS, guessCategory, soundsUrgent, byPriority, toTimestamp, toFields, buildIcs, googleUrl } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
@@ -90,7 +91,7 @@ function categoryView(c) {
 function receiptsView() {
   const rank = (r) => (r.done ? 2 : r.at ? 0 : 1);
   const list = [...state.receipts].sort((a, b) => rank(a) - rank(b) || (a.at || 0) - (b.at || 0) || b.created - a.created);
-  return `${bar()}<h1>Receipts and appointments</h1>${list.length ? '' : '<p class="empty">No receipts yet. Tap Receipt below to add a photo and an appointment.</p>'}
+  return `${bar()}<h1>Receipts and appointments</h1>${list.length ? '' : '<p class="empty">No receipts yet. Tap Scan below to photograph a receipt or flyer.</p>'}
     ${list.map((r) => {
       let thumb = '<span class="thumb" style="display:grid;place-items:center">No photo</span>';
       if (r.photo) {
@@ -237,7 +238,7 @@ $('catDel').onclick = async () => {
 };
 
 /* ---------- Receipts ---------- */
-let recEdit = null, photo = null, photoJob = null, previewUrl;
+let recEdit = null, photo = null, photoJob = null, previewUrl, reading = null;
 function showPreview() {
   db.releaseUrl(previewUrl);
   previewUrl = photo ? db.photoUrl(photo) : null;
@@ -249,7 +250,9 @@ function openReceipt(r) {
   photo = r?.photo || null;
   photoJob = null;
   const f = r?.at ? toFields(r.at) : { date: '', time: '' };
-  $('recTitle').textContent = r ? 'Edit receipt' : 'New receipt';
+  stopReading();
+  autoFilled = {};
+  $('recTitle').textContent = r ? 'Edit receipt' : 'Scan a receipt or flyer';
   $('recName').value = r?.title || '';
   $('recDate').value = f.date;
   $('recTime').value = f.time;
@@ -260,6 +263,43 @@ function openReceipt(r) {
   $('camFile').value = $('libFile').value = '';
   showPreview();
   $('recDlg').showModal();
+}
+/** Fields filled from a photo, so a new photo may replace them but never what was typed. */
+let autoFilled = {};
+const canFill = (id) => !$(id).value || $(id).value === autoFilled[id];
+function fill(id, value) { $(id).value = value; autoFilled[id] = value; }
+function stopReading() {
+  reading?.abort();
+  reading = null;
+  $('scanMsg').textContent = '';
+}
+$('recDlg').addEventListener('close', stopReading);
+async function readAppointment(blob) {
+  stopReading();
+  if (!canFill('recDate') || !canFill('recTime')) return; // already has an appointment
+  const job = reading = new AbortController();
+  const say = (msg) => { $('scanMsg').textContent = msg; };
+  say(db.hosted ? 'Claude is reading the photo for a date and time.' : 'Reading the photo for a date and time. The first time takes longer.');
+  try {
+    const r = await readPhoto(blob, { signal: job.signal, onProgress: (p) => { if (job === reading) say(`Reading the photo for a date and time: ${Math.round(p * 100)}%`); } });
+    if (job !== reading) return;
+    const typed = !canFill('recDate') || !canFill('recTime');
+    if (r.title && canFill('recName')) fill('recName', r.title);
+    if (typed) return say('');
+    fill('recDate', r.date);
+    fill('recTime', r.time);
+    const day = (d) => new Date(`${d}T12:00`).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+    say(r.date && r.time ? `Found ${when(toTimestamp(r.date, r.time))}. Check it before you save.`
+      : r.date ? `Found ${day(r.date)} but no time. Add the time.`
+      : r.past ? `The only date found, ${day(r.past)}, has passed. Add an appointment if you need one.`
+      : 'No date found in this photo. Add it yourself if you need a reminder.');
+  } catch (err) {
+    if (job !== reading) return;
+    console.error(err);
+    say(err.code === 'not_granted' ? 'To fill in dates from photos, allow Jotbox to use Claude. For now, add the date yourself.'
+      : err.code === 'rate_limited' ? 'Claude is busy or your usage limit is reached. Add the date yourself for now.'
+      : 'The photo could not be read. Add the date and time yourself.');
+  } finally { if (job === reading) reading = null; }
 }
 /** Shrinks big camera photos; keeps them sharp enough to read. */
 async function shrink(file) {
@@ -284,7 +324,7 @@ $('camFile').onchange = $('libFile').onchange = (e) => {
   if (!file) return;
   $('recErr').textContent = '';
   const job = photoJob = shrink(file).then(
-    (b) => { if (job === photoJob) { photo = b; showPreview(); } },
+    (b) => { if (job === photoJob) { photo = b; showPreview(); readAppointment(b); } },
     () => { if (job === photoJob) $('recErr').textContent = 'That photo could not be opened. Try another one.'; });
 };
 $('recForm').onsubmit = async (e) => {
@@ -292,6 +332,11 @@ $('recForm').onsubmit = async (e) => {
   await photoJob;
   if (!$('recDlg').open) return; // closed, or already saved by a first tap
   const title = $('recName').value.trim(), date = $('recDate').value, time = $('recTime').value;
+  if (reading && !date && !time) {
+    stopReading();
+    $('recErr').textContent = 'The photo was still being read. Add the date yourself, or tap Save again to save without one.';
+    return;
+  }
   if (!title) { $('recErr').textContent = 'Give it a name.'; return; }
   if (!date !== !time) { $('recErr').textContent = 'Set both a date and a time for the appointment.'; return; }
   const at = date ? toTimestamp(date, time) : null, lead = +$('recLead').value, old = recEdit;
