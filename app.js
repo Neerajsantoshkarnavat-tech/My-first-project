@@ -212,6 +212,8 @@ $('view').addEventListener('pointermove', (e) => {
   swipe.dx = route() === '' ? Math.max(0, dx) : dx;
   swipe.el.style.transform = `translateX(${swipe.dx}px)`;
 });
+// Without this the browser treats the swipe as a gliding scroll and swallows the next tap.
+$('view').addEventListener('touchmove', (e) => { if (swipe?.on && e.cancelable) e.preventDefault(); }, { passive: false });
 let swipedAt = 0;
 function endSwipe(e) {
   if (!swipe || e.pointerId !== swipe.id) return;
