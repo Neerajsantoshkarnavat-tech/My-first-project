@@ -1,6 +1,6 @@
 // Network first, so updates arrive on the next open; cached copy when offline.
-const CACHE = 'jotbox-v7';
-const FILES = ['./', 'styles.css', 'app.js', 'store.js', 'lib.js', 'voice.js', 'scan.js', 'dates.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'jotbox-v8';
+const FILES = ['./', 'styles.css', 'app.js', 'store.js', 'lib.js', 'voice.js', 'scan.js', 'dates.js', 'drive.js', 'config.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));

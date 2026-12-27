@@ -8,7 +8,7 @@ A phone app for tasks, chores, ideas and receipts. It is a plain web app with no
 
 It also runs as a private page on Claude. There, `store.js` saves to the owner's Claude account instead of the phone; the rest of this file describes installing it from GitHub Pages.
 
-When self-hosted, data is stored only on the phone, in the browser. There is no account, sync or backup yet, so removing the app deletes its data. The browser may send speech to Apple or Google to turn it into text.
+When self-hosted, data is stored only on the phone, in the browser. Google Drive sync is optional (below); without it, removing the app deletes its data. The browser may send speech to Apple or Google to turn it into text.
 
 ## Put it on your phone
 
@@ -17,6 +17,15 @@ When self-hosted, data is stored only on the phone, in the browser. There is no 
 3. iPhone (Safari): Share > Add to Home Screen. Android (Chrome): menu > Add to Home screen.
 
 Install before adding real tasks: on iPhone, the installed app and the Safari tab keep separate data.
+
+## Google Drive sync
+
+`drive.js` copies tasks and photos to a `Jotbox` folder in the owner's Google Drive, using the `drive.file` permission (only files this app created). To turn it on:
+
+1. In a Google Cloud project, enable the **Google Drive API**.
+2. Set up the Google Auth Platform: audience External, scope `.../auth/drive.file`, and yourself as a test user.
+3. Create an OAuth client of type **Web application**. Add the Pages address, with its final `/`, as an authorised redirect URI.
+4. Put the client ID in `config.js`. Never put the client secret in this repository; the app does not need it.
 
 ## Develop
 
