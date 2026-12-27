@@ -2,11 +2,11 @@ const Rec = self.SpeechRecognition || self.webkitSpeechRecognition;
 export const canListen = !!Rec;
 
 /** Starts listening. Call directly from a tap. Returns {stop, cancel}. */
-export function listen({ onText, onEnd }) {
+export function listen({ lang, onText, onEnd }) {
   const rec = new Rec();
   let heard = false, over = false, timer;
   const end = (reason) => { if (!over) { over = true; clearTimeout(timer); onEnd(reason); } };
-  rec.lang = navigator.language || 'en-GB';
+  rec.lang = lang || navigator.language || 'en-GB';
   rec.interimResults = true;
   rec.onresult = (e) => {
     if (over) return;

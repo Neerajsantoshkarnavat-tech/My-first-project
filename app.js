@@ -2,15 +2,20 @@ import * as db from './store.js';
 import { canListen, listen } from './voice.js';
 import { readPhoto } from './scan.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
+import * as prefs from './settings.js';
+import { calendarView, step, addMonths, ymd, fromYmd } from './calendar.js';
 import { COLORS, guessCategory, soundsUrgent, byPriority, toTimestamp, toFields, buildIcs, googleUrl } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const uid = () => crypto.randomUUID();
-const when = (ts) => new Date(ts).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const when = (ts) => new Date(ts).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', ...prefs.timeStyle() });
+const dayOf = (date, time) => (time ? when(toTimestamp(date, time)) : fromYmd(date).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }));
+prefs.apply();
 const PRI = { 1: 'Low', 2: 'Normal', 3: 'High' };
 const TICK = '<i><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></i>';
 const state = { categories: [], tasks: [], receipts: [] };
+let drive = null; // the Google Drive module, once loaded
 
 const find = (store, id) => state[store].find((x) => x.id === id);
 async function save(store, item) {
@@ -54,37 +59,50 @@ function render() {
   photoUrls.forEach(db.releaseUrl);
   photoUrls = [];
   const cat = currentCat();
-  $('improve').hidden = route() === 'receipts' || !!cat;
-  $('view').innerHTML = route() === 'receipts' ? receiptsView() : cat ? categoryView(cat) : homeView();
+  const page = { receipts: receiptsView, options: optionsView, calendar: showCalendar }[route()] || (cat ? () => categoryView(cat) : homeView);
+  $('improve').hidden = !db.hosted || page !== homeView;
+  document.body.classList.toggle('cal', page === showCalendar);
+  const scroll = $('calScroll')?.scrollTop, before = shownCal;
+  $('view').innerHTML = page();
+  if (page !== showCalendar) shownCal = '';
+  else if (before === shownCal && scroll !== undefined) $('calScroll').scrollTop = scroll;
+  else scrollCalendar();
+  showBadge();
 }
+
+const MENU = '<button class="icon menu" data-act="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>';
+const sortCats = (open) => [...state.categories].sort({
+  name: (a, b) => a.name.localeCompare(b.name),
+  count: (a, b) => open.filter((t) => t.cat === b.id).length - open.filter((t) => t.cat === a.id).length || byPriority(a, b),
+}[prefs.get('order')] || byPriority);
 
 function homeView() {
   const open = state.tasks.filter((t) => !t.done);
   const upcoming = state.receipts.filter((r) => r.at && !r.done).sort((a, b) => a.at - b.at);
-  const tiles = [...state.categories].sort(byPriority).map((c) => {
+  const tiles = sortCats(open).map((c) => {
     const mine = open.filter((t) => t.cat === c.id).sort(byPriority);
     return `<button class="tile" style="background:${esc(c.color)}" data-act="open-cat" data-id="${esc(c.id)}">
       <span class="top"><b>${mine.length}</b>${c.priority === 3 ? '<span class="flag">High</span>' : c.priority === 1 ? '<span class="flag">Low</span>' : ''}</span>
       <strong>${esc(c.name)}</strong><small>${mine[0] ? esc(mine[0].text) : 'Nothing to do'}</small></button>`;
   }).join('');
-  return `<h1>Jotbox</h1><p class="sub">${open.length ? `${open.length} ${open.length === 1 ? 'thing' : 'things'} to do` : 'Tap the red button and say a task'}</p>
+  return `<div class="top">${MENU}<h1>Jotbox</h1><button class="icon" data-act="cal-open" aria-label="Calendar"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg></button></div><p class="sub">${open.length ? `${open.length} ${open.length === 1 ? 'thing' : 'things'} to do` : 'Tap the red button and say a task'}</p>
     ${upcoming.filter(isDue).map((r) => `<button class="due" data-act="edit-receipt" data-id="${r.id}"><b>${esc(r.title)}</b>${when(r.at)}</button>`).join('')}
-    <div class="tiles">${tiles}
+    <div class="tiles ${prefs.get('tiles')}">${tiles}
       <button class="tile add" data-act="new-cat">Add category</button>
       <button class="tile wide" data-act="open-receipts"><b>${state.receipts.length}</b><strong>Receipts and appointments</strong>
         <small>${upcoming[0] ? `Next: ${esc(upcoming[0].title)}, ${when(upcoming[0].at)}` : 'No appointments coming up'}</small></button>
     </div>`;
 }
 
-const bar = (extra = '') => `<div class="bar"><button class="link" data-act="home">All categories</button>${extra}</div>`;
+const bar = (extra = '') => `<div class="bar">${MENU}<button class="link" data-act="home">All categories</button>${extra}</div>`;
 
 function categoryView(c) {
   const mine = state.tasks.filter((t) => t.cat === c.id).sort(byPriority);
   const row = (t) => `<li class="task ${t.done ? 'done' : ''}">
     <button class="check" data-act="toggle" data-id="${t.id}" aria-pressed="${t.done}" aria-label="Done: ${esc(t.text)}">${TICK}</button>
-    <button class="body" data-act="edit-task" data-id="${t.id}">${esc(t.text)}</button>
+    <button class="body" data-act="edit-task" data-id="${t.id}">${esc(t.text)}${t.date ? `<small class="${!t.done && t.date < ymd(new Date()) ? 'late' : ''}">${esc(dayOf(t.date, t.time))}</small>` : ''}</button>
     ${t.priority !== 2 ? `<span class="pri p${t.priority}">${PRI[t.priority]}</span>` : ''}</li>`;
-  const open = mine.filter((t) => !t.done), done = mine.filter((t) => t.done);
+  const open = mine.filter((t) => !t.done), done = prefs.get('done') === 'hide' ? [] : mine.filter((t) => t.done);
   return `${bar('<button class="link" data-act="edit-cat">Edit category</button>')}<h1>${esc(c.name)}</h1>
     ${open.length ? `<ul class="list">${open.map(row).join('')}</ul>` : '<p class="empty">Nothing to do here. Tap the red button to add something by voice.</p>'}
     ${done.length ? `<h2 class="group">Done</h2><ul class="list">${done.map(row).join('')}</ul><button class="link" data-act="clear-done">Clear done tasks</button>` : ''}`;
@@ -108,6 +126,127 @@ function receiptsView() {
         ${r.at ? `<button class="link" data-act="receipt-done" data-id="${r.id}">${r.done ? 'Reopen' : 'Mark done'}</button>` : ''}</div></div></article>`;
     }).join('')}`;
 }
+
+function optionsView() {
+  const control = (i) => {
+    const values = i.id === 'category' ? { '': 'Automatic', ...Object.fromEntries(state.categories.map((c) => [c.id, c.name])) } : i.values;
+    const now = String(prefs.get(i.id));
+    if (i.swatches) return `<div class="opt"><span id="l-${i.id}">${i.label}</span><div class="swatches" role="group" aria-labelledby="l-${i.id}">${Object.entries(values).map(([k, v]) =>
+      `<button data-act="accent" data-id="${k}" style="--c:${i.swatches[k]}" aria-label="${v}" aria-pressed="${k === now}"></button>`).join('')}</div></div>`;
+    const keys = Object.keys(values).sort((a, b) => (/^\d+$/.test(a) && i.id === 'week' ? ((+a + 6) % 7) - ((+b + 6) % 7) : 0));
+    return `<label class="opt">${i.label}<select data-pref="${i.id}">${keys.map((k) => `<option value="${esc(k)}" ${k === now ? 'selected' : ''}>${esc(values[k])}</option>`).join('')}</select></label>`;
+  };
+  return `${bar()}<h1>Settings</h1>${prefs.GROUPS.map((g) => `<h2 class="group">${g.title}</h2>${g.items.map(control).join('')}`).join('')}
+    <p class="hint">These choices apply to this phone only.</p><button class="link" data-act="reset-options">Reset settings</button>`;
+}
+$('view').addEventListener('change', (e) => { if (e.target.dataset.pref) { prefs.set(e.target.dataset.pref, e.target.value); if (['text', 'clock'].includes(e.target.dataset.pref)) showDrive(); } });
+
+/* ---------- Calendar ---------- */
+const cal = { view: prefs.get('view'), date: ymd(new Date()), picking: false };
+let shownCal = '';
+function showCalendar() {
+  shownCal = `${cal.view}/${cal.date}`;
+  const now = new Date();
+  return calendarView(cal, state, { first: +prefs.get('week'), timeStyle: prefs.timeStyle(), today: ymd(now), now, height: innerHeight, scale: +getComputedStyle(document.documentElement).getPropertyValue('--k') || 1 });
+}
+function scrollCalendar() {
+  const box = $('calScroll');
+  if (!box) return;
+  if (cal.view === 'schedule') { // the first day on or after the chosen one
+    const day = [...box.querySelectorAll('[data-day]')].find((s) => s.dataset.day >= cal.date);
+    if (day) box.scrollTop = day.offsetTop - 8;
+  } else {
+    const hour = box.querySelector('.sheet').scrollHeight / 24, slots = [...box.querySelectorAll('.slot')].map((s) => s.offsetTop);
+    const now = box.querySelector('hr');
+    box.scrollTop = Math.min(now ? now.offsetTop - hour * 2 : hour * 7, ...slots.map((t) => t - hour / 2));
+  }
+}
+function moveCalendar(dir) {
+  if (cal.view === 'schedule') return;
+  cal.date = step(cal.view, cal.date, dir);
+  render();
+  slideIn($('calPage'), dir);
+}
+function slideIn(el, dir) {
+  el?.animate?.([{ transform: `translateX(${dir * 100}%)` }, { transform: 'none' }], { duration: matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 220, easing: 'ease-out' });
+}
+function setCalView(view) {
+  cal.view = view;
+  cal.picking = false;
+  prefs.set('view', view);
+  if (route() === 'calendar') render(); else location.hash = 'calendar';
+}
+
+let addAt = {};
+function openAdd(date, time = '') {
+  addAt = { date, time };
+  $('addTitle').textContent = `Add on ${dayOf(date, time)}`;
+  $('addDlg').showModal();
+}
+const addWith = (fn) => () => { $('addDlg').close(); fn(); };
+$('addAppt').onclick = addWith(() => openReceipt(null, addAt));
+$('addTask').onclick = addWith(() => openTask(null, false, addAt));
+$('addVoice').onclick = addWith(() => openTask(null, true, addAt));
+$('view').addEventListener('click', (e) => { // an empty spot in the hours adds something there
+  const col = e.target.closest('.col');
+  if (!col || e.target.closest('.slot')) return;
+  const half = Math.min(47, Math.max(0, Math.floor(((e.clientY - col.getBoundingClientRect().top) / col.offsetHeight) * 48)));
+  openAdd(col.dataset.day, `${String(half >> 1).padStart(2, '0')}:${half % 2 ? '30' : '00'}`);
+});
+
+/* Swipes: right on the home screen opens the calendar; in the calendar, left and right turn the page. */
+let swipe = null;
+const swipePage = () => (route() === 'calendar' ? (cal.view === 'schedule' ? null : $('calPage')) : route() === '' ? $('view') : null);
+$('view').addEventListener('pointerdown', (e) => {
+  // The outer edge belongs to the iPhone's own back gesture.
+  swipe = e.pointerType !== 'mouse' && e.isPrimary && e.clientX > 20 && swipePage() && !e.target.closest('.picker') ? { x: e.clientX, y: e.clientY, id: e.pointerId, el: swipePage(), dx: 0, on: false } : null;
+});
+$('view').addEventListener('pointermove', (e) => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+  if (!swipe.on) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }
+    if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    swipe.on = true;
+  }
+  swipe.dx = route() === '' ? Math.max(0, dx) : dx;
+  swipe.el.style.transform = `translateX(${swipe.dx}px)`;
+});
+let swipedAt = 0;
+function endSwipe(e) {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const { el, dx, on } = swipe;
+  swipe = null;
+  if (!on) return;
+  swipedAt = Date.now();
+  el.style.transform = '';
+  if (e.type === 'pointercancel' || Math.abs(dx) < 60) return;
+  if (route() === '') { arriving = -1; cal.date = ymd(new Date()); location.hash = 'calendar'; } else moveCalendar(dx < 0 ? 1 : -1);
+}
+let arriving = 0;
+addEventListener('pointerup', endSwipe);
+addEventListener('pointercancel', endSwipe);
+document.addEventListener('click', (e) => { if (Date.now() - swipedAt < 350) { e.stopPropagation(); e.preventDefault(); } }, true); // a swipe is not a tap
+let resizing;
+addEventListener('resize', () => { clearTimeout(resizing); resizing = setTimeout(() => { if (route() === 'calendar') render(); }, 150); });
+
+/* ---------- Side menu ---------- */
+function openMenu() {
+  for (const b of $('menuDlg').querySelectorAll('[data-act]')) {
+    const here = { home: route() === '', 'open-receipts': route() === 'receipts', options: route() === 'options', 'cal-view': route() === 'calendar' && b.dataset.id === cal.view }[b.dataset.act];
+    if (here) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  if (db.hosted) { $('whoName').textContent = 'Jotbox'; $('whoMail').textContent = 'Saved in your Claude account'; }
+  showDrive();
+  if (!$('menuDlg').open) $('menuDlg').showModal();
+}
+$('menuDlg').addEventListener('click', (e) => { // a tap outside the menu, or on a page in it, closes it
+  if (e.target === $('menuDlg') || e.target.closest('nav button:not(#driveOff), nav a')) $('menuDlg').close();
+});
+let menuX = null;
+$('menuDlg').addEventListener('pointerdown', (e) => { menuX = e.pointerType === 'mouse' ? null : e.clientX; });
+for (const type of ['pointerup', 'pointercancel']) $('menuDlg').addEventListener(type, () => { menuX = null; });
+$('menuDlg').addEventListener('pointermove', (e) => { if (menuX !== null && menuX - e.clientX > 70) { menuX = null; swipedAt = Date.now(); $('menuDlg').close(); } });
 
 /* ---------- Shared form bits ---------- */
 const seg = {};
@@ -136,7 +275,7 @@ function autoSort() {
   }
   if (!draft.priTouched && soundsUrgent(text)) seg.taskPriSet(3);
 }
-function openTask(task, speak) {
+function openTask(task, speak, at) {
   if (!state.categories.length) return toast('Add a category first.');
   const here = currentCat();
   draft = { task, catTouched: !!(task || here), priTouched: !!task };
@@ -144,7 +283,9 @@ function openTask(task, speak) {
   $('taskText').value = task?.text || '';
   $('taskDel').hidden = !task;
   $('recMsg').textContent = '';
-  const fallback = find('categories', 'chores') || [...state.categories].sort(byPriority)[0];
+  $('taskDate').value = task?.date || at?.date || '';
+  $('taskTime').value = task?.time || at?.time || '';
+  const fallback = find('categories', prefs.get('category')) || find('categories', 'chores') || [...state.categories].sort(byPriority)[0];
   pickCat(task?.cat || here?.id || fallback.id);
   seg.taskPriSet(task?.priority || 2);
   $('taskDlg').showModal();
@@ -166,6 +307,7 @@ function startVoice() {
   micState(true);
   $('recMsg').textContent = 'Listening. Say your task.';
   listening = listen({
+    lang: prefs.get('voice'),
     onText(t) { $('taskText').value = before ? `${before} ${t}` : t.charAt(0).toUpperCase() + t.slice(1); autoSort(); },
     onEnd(reason) {
       listening = null;
@@ -192,7 +334,9 @@ $('taskForm').onsubmit = async (e) => {
   e.preventDefault();
   const text = $('taskText').value.trim();
   if (!text) { $('recMsg').textContent = 'Say or type a task first.'; return; }
-  const task = { id: uid(), done: false, created: Date.now(), ...draft.task, text, cat: draft.cat, priority: seg.taskPri };
+  const date = $('taskDate').value, time = $('taskTime').value;
+  if (time && !date) { $('recMsg').textContent = 'Add a date to go with the time.'; $('recMsg').scrollIntoView(); return; }
+  const task = { id: uid(), done: false, created: Date.now(), ...draft.task, text, cat: draft.cat, priority: seg.taskPri, date, time };
   $('taskDlg').close();
   try { await save('tasks', task); toast(`Saved to ${find('categories', task.cat).name}`); } catch (err) { fail(err); }
 };
@@ -247,18 +391,18 @@ function showPreview() {
   $('recPreview').hidden = !photo;
   if (photo) $('recPreview').src = previewUrl; else $('recPreview').removeAttribute('src');
 }
-function openReceipt(r) {
+function openReceipt(r, at) {
   recEdit = r;
   photo = r?.photo || null;
   photoJob = null;
-  const f = r?.at ? toFields(r.at) : { date: '', time: '' };
+  const f = r?.at ? toFields(r.at) : { date: at?.date || '', time: at?.time || '' };
   stopReading();
-  autoFilled = {};
-  $('recTitle').textContent = r ? 'Edit receipt' : 'Scan a receipt or flyer';
+  autoFilled = at ? { recDate: f.date, recTime: f.time } : {}; // a photo may replace the tapped time
+  $('recTitle').textContent = r ? 'Edit receipt' : at ? 'New appointment' : 'Scan a receipt or flyer';
   $('recName').value = r?.title || '';
   $('recDate').value = f.date;
   $('recTime').value = f.time;
-  $('recLead').value = String(r?.lead || 0);
+  $('recLead').value = String(r ? r.lead || 0 : prefs.get('lead'));
   $('recNotes').value = r?.notes || '';
   $('recErr').textContent = '';
   $('recDel').hidden = !r;
@@ -430,6 +574,18 @@ $('dueOpen').onclick = () => { $('dueDlg').close(); openReceipt(find('receipts',
 /* ---------- Taps ---------- */
 const actions = {
   home: () => { location.hash = ''; },
+  menu: openMenu,
+  options: () => { location.hash = 'options'; },
+  accent: (id) => { prefs.set('accent', id); render(); },
+  'reset-options': async () => { if (await ask('Put all settings back to how they started?', 'Reset')) { prefs.reset(); cal.view = prefs.get('view'); render(); } },
+  'cal-open': () => { cal.date = ymd(new Date()); location.hash = 'calendar'; },
+  'cal-view': setCalView,
+  'cal-day': (d) => { cal.date = d; setCalView('day'); },
+  'cal-go': (d) => { cal.date = d; cal.picking = false; render(); },
+  'cal-pick': () => { cal.picking = !cal.picking; render(); },
+  'cal-pick-month': (n) => { cal.date = addMonths(cal.date, +n); render(); },
+  'cal-today': () => { cal.date = ymd(new Date()); cal.picking = false; shownCal = ''; render(); },
+  'cal-add': () => { const today = ymd(new Date()); openAdd(cal.view === 'schedule' || (cal.view === 'month' && cal.date.slice(0, 7) === today.slice(0, 7)) ? today : cal.date); },
   speak: () => openTask(null, true),
   type: () => openTask(null, false),
   'open-cat': (id) => { location.hash = `c-${id}`; },
@@ -452,7 +608,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (b) try { await actions[b.dataset.act](b.dataset.id); } catch (err) { fail(err); }
 });
-addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('view').focus({ preventScroll: true }); });
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('view').focus({ preventScroll: true }); if (arriving) slideIn($('view'), arriving); arriving = 0; });
 async function load() {
   const rows = await Promise.all(Object.keys(state).map(db.all));
   Object.keys(state).forEach((s, i) => { state[s] = rows[i]; });
@@ -466,7 +622,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 /* ---------- Google Drive (not in the version hosted on Claude) ---------- */
-const drive = !db.hosted && GOOGLE_CLIENT_ID ? await import('./drive.js').catch(() => null) : null;
+drive = !db.hosted && GOOGLE_CLIENT_ID ? await import('./drive.js').catch(() => null) : null;
 const signedInNow = drive?.finishSignIn();
 const DRIVE_PROBLEM = {
   offline: 'No connection. Your changes are saved on this phone and will sync later.',
@@ -475,8 +631,22 @@ const DRIVE_PROBLEM = {
   damaged: 'The Jotbox file in your Google Drive could not be read, so nothing was changed. Your tasks are still on this phone.',
   newer: 'Your Google Drive has data from a newer Jotbox. Close and reopen the app to update it.',
 };
-let syncing = false, syncTimer;
-function showDrive(msg) {
+let syncing = false, syncTimer, driveNote = '';
+function showBadge() {
+  const s = drive?.status();
+  document.body.classList.toggle('unsynced', !!s?.connected && s.waiting && !s.signedIn);
+}
+function showDrive(msg = driveNote) {
+  if (!drive) return;
+  driveNote = msg;
+  showBadge();
+  const who = drive.account();
+  $('whoName').textContent = who?.name || 'Jotbox';
+  $('whoMail').textContent = who?.email || 'Saved on this phone';
+  $('whoLetter').textContent = [...(who?.name || 'J')][0].toUpperCase();
+  $('driveSpace').hidden = !who?.limit;
+  $('driveSpace').value = who?.limit ? who.used / who.limit : 0;
+  $('driveSpaceText').textContent = who?.limit ? `${(who.used / 2 ** 30).toFixed(1)} of ${Math.round(who.limit / 2 ** 30)} GB of Google storage used` : '';
   const s = drive.status();
   $('drive').hidden = false;
   $('driveOff').hidden = !s.connected;
@@ -489,7 +659,7 @@ function showDrive(msg) {
 async function syncDrive() {
   if (syncing || !drive.status().signedIn) return showDrive();
   syncing = true;
-  showDrive();
+  showDrive('');
   let msg;
   try {
     if (await drive.sync()) await load();
@@ -498,17 +668,17 @@ async function syncDrive() {
     msg = err.code === 'signed-out' ? '' : DRIVE_PROBLEM[err.code] || 'Google Drive did not respond as expected. Your tasks are safe on this phone. Try again later.';
   }
   syncing = false;
-  showDrive(msg);
+  showDrive(msg || '');
   if (!msg && drive.status().waiting) syncSoon(); // something changed while syncing
 }
 function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncDrive, 3000); }
 if (drive) {
-  db.onChange(() => { if (drive.status().connected) { drive.markChanged(); showDrive(); syncSoon(); } });
+  db.onChange(() => { if (drive.status().connected) { drive.markChanged(); showDrive(''); syncSoon(); } });
   $('driveBtn').onclick = () => (drive.status().signedIn ? syncDrive() : navigator.onLine ? drive.signIn() : showDrive(DRIVE_PROBLEM.offline));
   $('driveOff').onclick = async () => {
     if (!await ask('Stop syncing with Google Drive? Your tasks stay on this phone and in your Drive.', 'Disconnect')) return;
     drive.disconnect();
-    showDrive();
+    showDrive('');
   };
   addEventListener('online', syncDrive);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncDrive(); });
@@ -517,15 +687,18 @@ if (drive) {
 const notice = (msg) => { $('view').innerHTML = `<h1>Jotbox</h1><p class="empty">${msg}</p>`; };
 const slow = setTimeout(() => notice('Still loading your tasks. Check your connection.'), 10e3);
 try {
+  if (!route() && prefs.get('start') === 'calendar' && !signedInNow) history.replaceState(null, '', '#calendar');
   await load();
   document.body.classList.add('ready');
   checkDue();
   setInterval(checkDue, 15e3);
+  setInterval(() => { if (route() === 'calendar' && !swipe && !document.hidden) render(); }, 60e3); // moves the line showing now
   if (drive) {
     showDrive({ refused: 'Google Drive was not connected.', 'no-drive': 'Google Drive was not connected. Try again and tick the Google Drive box.',
-      mismatch: 'Google sign-in did not finish in this app. Try again.' }[signedInNow]);
+      mismatch: 'Google sign-in did not finish in this app. Try again.' }[signedInNow] || '');
     if (!signedInNow || signedInNow === 'ok') syncDrive();
-    else $('drive').scrollIntoView();
+    else openMenu();
+    if (signedInNow === 'ok') toast('Google Drive connected');
   }
 } catch (e) {
   console.error(e);
