@@ -1,6 +1,7 @@
 import * as db from './store.js';
 import { canListen, listen } from './voice.js';
 import { readPhoto } from './scan.js';
+import { GOOGLE_CLIENT_ID } from './config.js';
 import { COLORS, guessCategory, soundsUrgent, byPriority, toTimestamp, toFields, buildIcs, googleUrl } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
@@ -350,6 +351,7 @@ $('recForm').onsubmit = async (e) => {
     if (photo !== (old?.photo || null)) {
       toast('Saving photo');
       r.photo = await db.savePhoto(photo);
+      if (!db.hosted) r.photoFile = null; // the new photo is not in Google Drive yet
     }
     await save('receipts', r);
     if (old?.photo && old.photo !== r.photo) db.dropPhoto(old.photo).catch(console.error);
@@ -463,6 +465,55 @@ document.addEventListener('visibilitychange', async () => {
   checkDue();
 });
 
+/* ---------- Google Drive (not in the version hosted on Claude) ---------- */
+const drive = !db.hosted && GOOGLE_CLIENT_ID ? await import('./drive.js').catch(() => null) : null;
+const signedInNow = drive?.finishSignIn();
+const DRIVE_PROBLEM = {
+  offline: 'No connection. Your changes are saved on this phone and will sync later.',
+  full: 'Your Google storage is full. Free up some space, then sync again.',
+  'api-off': 'The Google Drive API is not turned on for this app yet. Turn it on in Google Cloud, wait a few minutes, then sync again.',
+  damaged: 'The Jotbox file in your Google Drive could not be read, so nothing was changed. Your tasks are still on this phone.',
+  newer: 'Your Google Drive has data from a newer Jotbox. Close and reopen the app to update it.',
+};
+let syncing = false, syncTimer;
+function showDrive(msg) {
+  const s = drive.status();
+  $('drive').hidden = false;
+  $('driveOff').hidden = !s.connected;
+  $('driveBtn').disabled = syncing;
+  $('driveBtn').textContent = !s.connected ? 'Connect Google Drive' : syncing ? 'Syncing' : 'Sync with Google Drive';
+  $('driveMsg').textContent = msg || (!s.connected ? 'Keep a copy of your tasks and receipts, so you can get them back on another phone.'
+    : syncing ? '' : s.waiting && !s.signedIn ? 'You have changes that are only on this phone. Tap to sync.'
+    : s.last ? `Last synced ${when(s.last)}.` : 'Not synced yet.');
+}
+async function syncDrive() {
+  if (syncing || !drive.status().signedIn) return showDrive();
+  syncing = true;
+  showDrive();
+  let msg;
+  try {
+    if (await drive.sync()) await load();
+  } catch (err) {
+    console.error(err);
+    msg = err.code === 'signed-out' ? '' : DRIVE_PROBLEM[err.code] || 'Google Drive did not respond as expected. Your tasks are safe on this phone. Try again later.';
+  }
+  syncing = false;
+  showDrive(msg);
+  if (!msg && drive.status().waiting) syncSoon(); // something changed while syncing
+}
+function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncDrive, 3000); }
+if (drive) {
+  db.onChange(() => { if (drive.status().connected) { drive.markChanged(); showDrive(); syncSoon(); } });
+  $('driveBtn').onclick = () => (drive.status().signedIn ? syncDrive() : navigator.onLine ? drive.signIn() : showDrive(DRIVE_PROBLEM.offline));
+  $('driveOff').onclick = async () => {
+    if (!await ask('Stop syncing with Google Drive? Your tasks stay on this phone and in your Drive.', 'Disconnect')) return;
+    drive.disconnect();
+    showDrive();
+  };
+  addEventListener('online', syncDrive);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncDrive(); });
+}
+
 const notice = (msg) => { $('view').innerHTML = `<h1>Jotbox</h1><p class="empty">${msg}</p>`; };
 const slow = setTimeout(() => notice('Still loading your tasks. Check your connection.'), 10e3);
 try {
@@ -470,6 +521,12 @@ try {
   document.body.classList.add('ready');
   checkDue();
   setInterval(checkDue, 15e3);
+  if (drive) {
+    showDrive({ refused: 'Google Drive was not connected.', 'no-drive': 'Google Drive was not connected. Try again and tick the Google Drive box.',
+      mismatch: 'Google sign-in did not finish in this app. Try again.' }[signedInNow]);
+    if (!signedInNow || signedInNow === 'ok') syncDrive();
+    else $('drive').scrollIntoView();
+  }
 } catch (e) {
   console.error(e);
   notice(db.hosted ? 'Your tasks could not be loaded. Sign in to Claude, then reopen this page.'
