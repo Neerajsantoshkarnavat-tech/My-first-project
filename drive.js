@@ -42,8 +42,11 @@ export function finishSignIn() {
   return 'ok';
 }
 
+/** {name, email, used, limit} of the connected Google account, or null. */
+export const account = () => read('who');
+
 export function disconnect() {
-  for (const k of ['token', 'on', 'last', 'waiting', 'state']) write(k, null);
+  for (const k of ['who', 'token', 'on', 'last', 'waiting', 'state']) write(k, null);
 }
 
 async function call(url, opts = {}) {
@@ -157,6 +160,8 @@ async function run() {
     const r = merged.get(`receipts/${f.appProperties.receipt}`);
     if (r && (r.gone || r.photoFile !== f.id) && Date.now() - Date.parse(f.createdTime) > DAY) await call(`${API}/${f.id}`, sendJson('PATCH', { trashed: true }));
   }
+  const about = await json('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress),storageQuota(limit,usage)').catch(() => null); // only for show
+  if (about?.user) write('who', { name: about.user.displayName, email: about.user.emailAddress, used: +about.storageQuota?.usage || 0, limit: +about.storageQuota?.limit || 0 });
   write('last', Date.now());
   return changedHere;
 }
