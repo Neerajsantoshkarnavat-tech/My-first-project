@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Jotbox</title>
-<meta name="claude:search" content="A phone app for tasks, chores and ideas. Speak or type a task and it is sorted into a coloured category tile with a priority. Also keeps receipt photos with appointment dates and calendar reminders. Similar to a to-do list or voice notes app.">
+<meta name="claude:search" content="A phone app for tasks, chores and ideas. Speak or type a task and it is sorted into a coloured category tile with a priority. Also keeps photos of receipts and flyers, reads the appointment date and time from them, and helps set calendar reminders. Similar to a to-do list or voice notes app.">
 <meta name="description" content="Speak a task, sort it into a category, and keep receipts with appointment reminders.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161d" media="(prefers-color-scheme: dark)">
@@ -20,7 +20,7 @@
 <nav class="dock" aria-label="Add">
   <button data-act="type"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg>Type</button>
   <button class="mic" data-act="speak" aria-label="Speak a task"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-  <button data-act="new-receipt"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Receipt</button>
+  <button data-act="new-receipt"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Scan</button>
 </nav>
 
 <dialog id="taskDlg" aria-labelledby="taskTitle">
@@ -51,12 +51,13 @@
 
 <dialog id="recDlg" aria-labelledby="recTitle">
   <form method="dialog" id="recForm">
-    <header><h2 id="recTitle" tabindex="-1" autofocus>New receipt</h2><button type="button" class="link" data-close>Cancel</button></header>
+    <header><h2 id="recTitle" tabindex="-1" autofocus>Scan a receipt or flyer</h2><button type="button" class="link" data-close>Cancel</button></header>
     <img id="recPreview" alt="Receipt photo" hidden>
     <div class="pair">
       <label class="filebtn">Take photo<input type="file" id="camFile" accept="image/*" capture="environment"></label>
       <label class="filebtn">Choose photo<input type="file" id="libFile" accept="image/*"></label>
     </div>
+    <p id="scanMsg" class="hint" role="status"></p>
     <label>What is it for?<input id="recName" maxlength="120" required autocomplete="off" placeholder="Phone repair pickup"></label>
     <div class="pair">
       <label>Appointment date<input type="date" id="recDate"></label>

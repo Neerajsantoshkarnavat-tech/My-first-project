@@ -1,0 +1,1 @@
+Text recognition used by scan.js, unmodified apart from removed source-map comments: tesseract.js 7.0.0 and tesseract.js-core 7.0.0 (Apache-2.0, see LICENSE), with English and German data from @tesseract.js-data 1.0.0 (4.0.0_best_int). The service worker keeps these files forever, so put an upgrade in a new folder.
