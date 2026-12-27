@@ -8,7 +8,10 @@ button{cursor:pointer;border:0;background:none;min-height:44px}
 :focus-visible{outline:3px solid #3b7cff;outline-offset:2px}
 h1:focus,h2:focus,main:focus{outline:0}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-main{max-width:720px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(150px + env(safe-area-inset-bottom))}
+main{max-width:720px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px 20px}
+body{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+#improve{max-width:720px;margin:auto;padding:0 16px 20px}#improve button{width:100%}
+claude-comment:not([hidden]){display:block}claude-comment:not([hidden])+a{display:none}
 h1{font-size:34px;line-height:1.05;margin:0;font-weight:800;overflow-wrap:anywhere}
 h2{font-size:22px;line-height:1.15;margin:0;font-weight:800}
 .sub,.hint{color:var(--soft);margin:6px 0 0}.hint{font-size:15px;min-height:1.4em}
