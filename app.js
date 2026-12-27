@@ -53,6 +53,7 @@ function render() {
   photoUrls.forEach(db.releaseUrl);
   photoUrls = [];
   const cat = currentCat();
+  $('improve').hidden = route() === 'receipts' || !!cat;
   $('view').innerHTML = route() === 'receipts' ? receiptsView() : cat ? categoryView(cat) : homeView();
 }
 
