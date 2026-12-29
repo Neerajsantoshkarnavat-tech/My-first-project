@@ -3,6 +3,7 @@
 A phone app for tasks, chores, ideas and receipts. It is a plain web app with no build step, installed from the browser to the home screen.
 
 - **Speak a task:** tap the red microphone. The app picks a category from the words; you can change it before saving.
+- **Tick-off lists:** any task can hold a list, spoken or typed as "milk, eggs and bread", with each item ticked separately.
 - **Calendar:** swipe right on the home screen. Month, week, 3-day, day and schedule views of appointments and dated tasks (`calendar.js`).
 - **Side menu:** Google Drive account and sync, calendar views, and settings (`settings.js`) such as colour theme, text size and voice language.
 - **Categories as tiles:** each has a name, colour and priority. High priority tiles and tasks come first.

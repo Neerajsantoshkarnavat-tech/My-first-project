@@ -118,7 +118,7 @@ export function calendarView({ view, date, picking }, state, { first, timeStyle,
   return `<header class="calbar"><button data-act="menu" class="icon" aria-label="Menu">${icon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</button>
       <button class="title" data-act="cal-pick" aria-expanded="${!!picking}"><h1>${esc(fmt(date, thisYear ? { month: 'long' } : { month: 'short', year: 'numeric' }))}</h1>${icon(picking ? '<path d="M7 14l5-5 5 5"/>' : '<path d="M7 10l5 5 5-5"/>')}</button>
       <button class="icon" data-act="cal-today" aria-label="Go to today"><span class="todayicon">${+today.slice(8)}</span></button>
-      <button class="icon" data-act="home" aria-label="Categories">${icon('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>')}</button></header>
+      <button class="icon" data-act="home" aria-label="Home">${icon('<path d="M3.5 11.5L12 4l8.5 7.5M6 9.5V20h4.5v-5.5h3V20H18V9.5"/>')}</button></header>
     ${picking ? picker() : ''}
     <div class="page" id="calPage">${view === 'month' ? month() : view === 'schedule' ? schedule() : grid()}</div>
     <button class="fab" data-act="cal-add" aria-label="Add">${icon('<path d="M12 5v14M5 12h14"/>')}</button>`;

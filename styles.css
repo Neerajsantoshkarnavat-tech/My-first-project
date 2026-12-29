@@ -140,3 +140,13 @@ input,textarea,select{font-size:max(16px,calc(17px*var(--k)))}
 .hours,.agenda,.days{touch-action:pan-y pinch-zoom}
 .col hr{overflow:visible}
 select{padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--soft) 50%),linear-gradient(-45deg,transparent 50%,var(--soft) 50%);background-size:6px 6px;background-position:right 19px center,right 13px center;background-repeat:no-repeat}
+.halt,.mic.on .go{display:none}.mic.on .halt{display:block}
+#recClock{margin:0;font-weight:700;font-variant-numeric:tabular-nums;color:var(--red)}
+.icon.home{width:52px;height:52px}.icon.home svg{width:34px;height:34px}.bar .right{display:flex;margin:0 -10px 0 auto}.bar .right svg{width:30px;height:30px}
+.task{flex-wrap:wrap}.task .body{min-width:0;flex-basis:50%}
+.items{list-style:none;margin:0 0 10px;padding:0 0 0 40px;width:100%}
+.items .check{width:100%;height:auto;min-height:46px;display:flex;align-items:center;gap:12px;text-align:left}.items .check i{flex:none;width:24px;height:24px;border-radius:7px}.items .check span{overflow-wrap:anywhere;min-width:0}
+.items li:not(.done) .check svg{display:none}.items .done span,#itemRows .done input{color:var(--soft);text-decoration:line-through}
+#itemRows{list-style:none;margin:0;padding:0}#itemRows li{display:flex;align-items:center;gap:4px;margin-bottom:6px}#itemRows input{flex:1;min-width:0}
+#listBox .say{gap:8px}#itemAdd{flex:1;min-width:0}#itemOk{padding:0 14px;flex:none;width:auto}#itemMsg:empty,#noteMsg:empty{display:none}
+#itemClock,#noteClock{margin:6px 0 0;font-weight:700;font-variant-numeric:tabular-nums;color:var(--red)}

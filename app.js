@@ -1,10 +1,10 @@
 import * as db from './store.js';
-import { canListen, listen } from './voice.js';
+import { canListen, record } from './voice.js';
 import { readPhoto } from './scan.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import * as prefs from './settings.js';
 import { calendarView, step, addMonths, ymd, fromYmd } from './calendar.js';
-import { COLORS, guessCategory, soundsUrgent, byPriority, toTimestamp, toFields, buildIcs, googleUrl } from './lib.js';
+import { COLORS, guessCategory, soundsUrgent, byPriority, toTimestamp, toFields, buildIcs, googleUrl, splitItems } from './lib.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -94,16 +94,18 @@ function homeView() {
     </div>`;
 }
 
-const bar = (extra = '') => `<div class="bar">${MENU}<button class="link" data-act="home">All categories</button>${extra}</div>`;
+const bar = (extra = '') => `<div class="bar">${MENU}<button class="icon home" data-act="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3.5 11.5L12 4l8.5 7.5M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg></button><span class="right"><button class="icon home" data-act="cal-open" aria-label="Calendar"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg></button>${extra}</span></div>`;
 
 function categoryView(c) {
   const mine = state.tasks.filter((t) => t.cat === c.id).sort(byPriority);
+  const lines = (t) => (t.done || !t.items?.length ? '' : `<ul class="items">${[...t.items].sort((a, b) => a.done - b.done).map((i) =>
+    `<li class="${i.done ? 'done' : ''}"><button class="check" data-act="tick" data-id="${esc(t.id)}/${esc(i.id)}" aria-pressed="${!!i.done}">${TICK}<span>${esc(i.text)}</span></button></li>`).join('')}</ul>`);
   const row = (t) => `<li class="task ${t.done ? 'done' : ''}">
     <button class="check" data-act="toggle" data-id="${t.id}" aria-pressed="${t.done}" aria-label="Done: ${esc(t.text)}">${TICK}</button>
-    <button class="body" data-act="edit-task" data-id="${t.id}">${esc(t.text)}${t.date ? `<small class="${!t.done && t.date < ymd(new Date()) ? 'late' : ''}">${esc(dayOf(t.date, t.time))}</small>` : ''}</button>
-    ${t.priority !== 2 ? `<span class="pri p${t.priority}">${PRI[t.priority]}</span>` : ''}</li>`;
+    <button class="body" data-act="edit-task" data-id="${t.id}">${esc(t.text)}${t.date ? `<small class="${!t.done && t.date < ymd(new Date()) ? 'late' : ''}">${esc(dayOf(t.date, t.time))}</small>` : ''}${t.items?.length ? `<small>${t.items.filter((i) => i.done).length} of ${t.items.length} ticked</small>` : ''}</button>
+    ${t.priority !== 2 ? `<span class="pri p${t.priority}">${PRI[t.priority]}</span>` : ''}${lines(t)}</li>`;
   const open = mine.filter((t) => !t.done), done = prefs.get('done') === 'hide' ? [] : mine.filter((t) => t.done);
-  return `${bar('<button class="link" data-act="edit-cat">Edit category</button>')}<h1>${esc(c.name)}</h1>
+  return `${bar('<button class="icon home" data-act="edit-cat" aria-label="Edit category"><svg viewBox="0 0 24 24"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19zM13.5 7l3.5 3.5"/></svg></button>')}<h1>${esc(c.name)}</h1>
     ${open.length ? `<ul class="list">${open.map(row).join('')}</ul>` : '<p class="empty">Nothing to do here. Tap the red button to add something by voice.</p>'}
     ${done.length ? `<h2 class="group">Done</h2><ul class="list">${done.map(row).join('')}</ul><button class="link" data-act="clear-done">Clear done tasks</button>` : ''}`;
 }
@@ -186,7 +188,6 @@ function openAdd(date, time = '') {
 const addWith = (fn) => () => { $('addDlg').close(); fn(); };
 $('addAppt').onclick = addWith(() => openReceipt(null, addAt));
 $('addTask').onclick = addWith(() => openTask(null, false, addAt));
-$('addVoice').onclick = addWith(() => openTask(null, true, addAt));
 $('view').addEventListener('click', (e) => { // an empty spot in the hours adds something there
   const col = e.target.closest('.col');
   if (!col || e.target.closest('.slot')) return;
@@ -270,7 +271,8 @@ function pickCat(id) {
     `<button type="button" data-id="${esc(c.id)}" style="--c:${esc(c.color)}" aria-pressed="${c.id === id}">${esc(c.name)}</button>`).join('');
 }
 function autoSort() {
-  const text = $('taskText').value;
+  const text = [$('taskText').value, ...draft.items.map((i) => i.text)].join(' ');
+  $('toList').hidden = !!draft.items.length || splitItems($('taskText').value).length < 2;
   if (!draft.catTouched) {
     const guess = guessCategory(text, state.categories);
     if (guess && guess !== draft.cat) pickCat(guess);
@@ -280,7 +282,9 @@ function autoSort() {
 function openTask(task, speak, at) {
   if (!state.categories.length) return toast('Add a category first.');
   const here = currentCat();
-  draft = { task, catTouched: !!(task || here), priTouched: !!task };
+  draft = { task, catTouched: !!(task || here), priTouched: !!task, items: (task?.items || []).map((i) => ({ ...i })) };
+  $('itemAdd').value = $('itemMsg').textContent = '';
+  showItems();
   $('taskTitle').textContent = task ? 'Edit task' : 'New task';
   $('taskText').value = task?.text || '';
   $('taskDel').hidden = !task;
@@ -290,6 +294,7 @@ function openTask(task, speak, at) {
   const fallback = find('categories', prefs.get('category')) || find('categories', 'chores') || [...state.categories].sort(byPriority)[0];
   pickCat(task?.cat || here?.id || fallback.id);
   seg.taskPriSet(task?.priority || 2);
+  autoSort();
   $('taskDlg').showModal();
   if (speak) startVoice(); else if (!task) $('taskText').focus();
 }
@@ -299,46 +304,135 @@ const KEYBOARD_TIP = `Tap the text box, then tap the microphone on your keyboard
 // Installed iPhone apps can turn the mic on yet never get any words; Safari itself does.
 const INSTALLED_IOS = IOS && navigator.standalone === true;
 const SAFARI_TIP = 'iPhone may be blocking voice in the installed app. Open Jotbox in Safari and tap the red button there.';
+let clockTimer, awake = null, before = '';
+// The task sheet has two microphones, for the task itself and for its list; the appointment sheet has one.
+const MICS = {
+  task: { btn: $('recBtn'), box: $('taskText'), msg: $('recMsg'), clock: $('recClock'), label: 'Start recording' },
+  list: { btn: $('itemMic'), box: $('itemAdd'), msg: $('itemMsg'), clock: $('itemClock'), label: 'Speak items' },
+  note: { btn: $('noteMic'), box: $('recNotes'), msg: $('noteMsg'), clock: $('noteClock'), label: 'Speak the description' },
+};
+let mic = MICS.task;
 function micState(on) {
-  $('recBtn').classList.toggle('on', on);
-  $('recBtn').setAttribute('aria-label', on ? 'Stop listening' : 'Start listening');
+  mic.btn.classList.toggle('on', on);
+  mic.btn.setAttribute('aria-label', on ? 'Stop recording' : mic.label);
+  clearInterval(clockTimer);
+  mic.clock.hidden = !on;
+  if (on) {
+    const start = Date.now(), tick = () => { const s = Math.floor((Date.now() - start) / 1000); mic.clock.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    tick();
+    clockTimer = setInterval(tick, 500);
+  }
+  keepAwake(on);
 }
-function startVoice() {
-  if (!canListen) { $('recMsg').textContent = `This browser can't listen directly. ${KEYBOARD_TIP}`; return; }
-  const before = $('taskText').value.trim();
-  micState(true);
-  $('recMsg').textContent = 'Listening. Say your task.';
-  listening = listen({
+/** The phone would lock during a long recording, and that ends it. */
+async function keepAwake(on) {
+  if (!on) { awake?.release().catch(() => {}); awake = null; return; }
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (listening) awake = lock; else lock.release();
+  } catch { /* not supported or battery is low */ }
+}
+document.addEventListener('visibilitychange', () => { // leaving the app cuts the microphone off
+  if (!document.hidden && listening) { keepAwake(true); listening.renew(); }
+});
+function startVoice(which = MICS.task) {
+  mic = which;
+  const { btn, box, msg } = mic, list = mic === MICS.list, RUN = list ? 'Recording. Say the items with "and" between them.' : 'Recording. Tap the button to stop.';
+  if (!canListen) { msg.textContent = `This browser can't listen directly. ${KEYBOARD_TIP}`; return; }
+  before = box.value.trim();
+  msg.textContent = RUN;
+  listening = record({
     lang: prefs.get('voice'),
-    onText(t) { $('taskText').value = before ? `${before} ${t}` : t.charAt(0).toUpperCase() + t.slice(1); autoSort(); },
+    onText(t) {
+      box.value = before ? `${before} ${t}` : t.charAt(0).toUpperCase() + t.slice(1);
+      box.scrollTop = box.scrollHeight;
+      box.scrollLeft = box.scrollWidth;
+      if (btn.classList.contains('on')) msg.textContent = RUN;
+      if (mic === MICS.task) autoSort();
+    },
+    onQuiet() { msg.textContent = `Still recording, but no words came through yet. ${INSTALLED_IOS ? SAFARI_TIP : 'Speak a little louder or closer.'}`; },
     onEnd(reason) {
       listening = null;
       micState(false);
-      $('recMsg').textContent = reason === 'ok' ? 'Check it, then save. Tap the mic to add more.'
+      if (list && box.value.trim()) { addItems(); if (reason === 'ok') { msg.textContent = 'Added. Tap the mic to add more.'; return; } }
+      msg.textContent = reason === 'ok' ? 'Stopped. Tap the mic to add more, or save.'
+        : reason === 'limit' ? 'Stopped after 30 minutes. Tap the mic to carry on.'
+        : (list ? draft.items.length : box.value.trim()) && reason !== 'no-speech' ? 'The phone stopped the recording. Your words are kept. Tap the mic to carry on.'
         : reason === 'no-speech' ? `No words came through. ${INSTALLED_IOS ? SAFARI_TIP : `Tap the mic to try again, or: ${KEYBOARD_TIP}`}`
         : reason === 'not-allowed' ? `The microphone isn't on here. If you just allowed it, tap the mic again. Otherwise: ${KEYBOARD_TIP}`
         : `Voice isn't available right now (${reason}). ${KEYBOARD_TIP}`;
     },
   });
+  micState(true);
 }
 function cancelVoice() {
   if (!listening) return;
   listening.cancel();
   listening = null;
   micState(false);
-  $('recMsg').textContent = '';
+  mic.msg.textContent = '';
 }
-$('recBtn').onclick = () => (listening ? listening.stop() : startVoice());
-$('taskText').oninput = () => { cancelVoice(); autoSort(); };
+for (const m of Object.values(MICS)) {
+  m.btn.onclick = () => {
+    if (listening && m.btn.classList.contains('on')) { micState(false); m.msg.textContent = 'Stopping…'; listening.stop(); return; }
+    if (listening) { // the other microphone is on, or this one is still collecting its last words: finish that first
+      const old = mic;
+      micState(false);
+      listening.stop();
+      listening?.stop();
+      if (old !== m) old.msg.textContent = '';
+    }
+    startVoice(m);
+  };
+  m.box.oninput = () => { // typing does not end a recording; new words go after the edited text
+    if (listening && mic === m) { listening.restart(); before = m.box.value.trim(); }
+    if (m === MICS.task) autoSort();
+  };
+}
+
+/* The tick-off list inside a task */
+function showItems() {
+  $('itemRows').innerHTML = draft.items.map((i) => `<li class="${i.done ? 'done' : ''}"><input value="${esc(i.text)}" data-id="${esc(i.id)}" aria-label="Item" autocomplete="off"><button type="button" class="icon" data-drop="${esc(i.id)}" aria-label="Remove ${esc(i.text)}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>`).join('');
+  $('untick').hidden = !draft.items.some((i) => i.done);
+}
+function addItems(text = $('itemAdd').value) {
+  draft.items.push(...splitItems(text).map((t) => ({ id: uid(), text: t, done: false })));
+  $('itemAdd').value = '';
+  if (listening && mic === MICS.list) { listening.restart(); before = ''; } // recording goes on with the next items
+  showItems();
+  autoSort();
+}
+$('itemOk').onclick = () => { addItems(); if (!listening) $('itemAdd').focus(); };
+$('listBox').onkeydown = (e) => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  e.preventDefault(); // Enter would save the whole task
+  if (e.target === $('itemAdd')) addItems(); else $('itemAdd').focus();
+};
+$('itemRows').oninput = (e) => { draft.items.find((i) => i.id === e.target.dataset.id).text = e.target.value; };
+$('itemRows').onclick = (e) => {
+  const id = e.target.closest('[data-drop]')?.dataset.drop;
+  if (id) { draft.items = draft.items.filter((i) => i.id !== id); showItems(); autoSort(); }
+};
+$('untick').onclick = () => { draft.items.forEach((i) => { i.done = false; }); showItems(); };
+const listName = () => { const n = find('categories', draft.cat).name; return /list$/i.test(n) ? n : `${n} list`; };
+$('toList').onclick = () => {
+  const text = $('taskText').value;
+  if (mic === MICS.task) cancelVoice();
+  addItems(text);
+  $('taskText').value = listName();
+  $('toList').hidden = true;
+};
 $('taskDlg').addEventListener('close', cancelVoice);
 $('taskCats').onclick = (e) => { const b = e.target.closest('button'); if (b) { draft.catTouched = true; pickCat(b.dataset.id); } };
 $('taskForm').onsubmit = async (e) => {
   e.preventDefault();
-  const text = $('taskText').value.trim();
+  if ($('itemAdd').value.trim()) addItems();
+  const items = draft.items.map((i) => ({ ...i, text: i.text.trim() })).filter((i) => i.text);
+  const text = $('taskText').value.trim() || (items.length ? listName() : '');
   if (!text) { $('recMsg').textContent = 'Say or type a task first.'; return; }
   const date = $('taskDate').value, time = $('taskTime').value;
   if (time && !date) { $('recMsg').textContent = 'Add a date to go with the time.'; $('recMsg').scrollIntoView(); return; }
-  const task = { id: uid(), done: false, created: Date.now(), ...draft.task, text, cat: draft.cat, priority: seg.taskPri, date, time };
+  const task = { id: uid(), done: false, created: Date.now(), ...draft.task, text, cat: draft.cat, priority: seg.taskPri, date, time, items };
   $('taskDlg').close();
   try { await save('tasks', task); toast(`Saved to ${find('categories', task.cat).name}`); } catch (err) { fail(err); }
 };
@@ -406,7 +500,7 @@ function openReceipt(r, at) {
   $('recTime').value = f.time;
   $('recLead').value = String(r ? r.lead || 0 : prefs.get('lead'));
   $('recNotes').value = r?.notes || '';
-  $('recErr').textContent = '';
+  $('recErr').textContent = $('noteMsg').textContent = '';
   $('recDel').hidden = !r;
   $('camFile').value = $('libFile').value = '';
   showPreview();
@@ -421,7 +515,7 @@ function stopReading() {
   reading = null;
   $('scanMsg').textContent = '';
 }
-$('recDlg').addEventListener('close', stopReading);
+$('recDlg').addEventListener('close', () => { stopReading(); cancelVoice(); });
 async function readAppointment(blob) {
   stopReading();
   if (!canFill('recDate') || !canFill('recTime')) return; // already has an appointment
@@ -574,6 +668,7 @@ async function checkDue() {
 $('dueOpen').onclick = () => { $('dueDlg').close(); openReceipt(find('receipts', dueId)); };
 
 /* ---------- Taps ---------- */
+let ticking = Promise.resolve(); // ticks are saved in the order they were tapped
 const actions = {
   home: () => { location.hash = ''; },
   menu: openMenu,
@@ -594,6 +689,16 @@ const actions = {
   'new-cat': () => openCat(null),
   'edit-cat': () => openCat(currentCat()),
   'open-receipts': () => { location.hash = 'receipts'; },
+  tick: (key) => {
+    const [id, item] = key.split('/'), i = state.tasks.findIndex((t) => t.id === id);
+    if (i < 0) return undefined;
+    const items = state.tasks[i].items.map((x) => (x.id === item ? { ...x, done: !x.done } : x));
+    const task = state.tasks[i] = { ...state.tasks[i], items }; // shown at once, so quick taps in the shop all count
+    render();
+    if (items.every((x) => x.done)) toast('Everything on the list is ticked');
+    ticking = ticking.then(() => db.put('tasks', task)).catch((err) => { fail(err); return load(); });
+    return ticking;
+  },
   toggle: (id) => { const t = find('tasks', id); return save('tasks', { ...t, done: !t.done }); },
   'edit-task': (id) => openTask(find('tasks', id), false),
   'clear-done': async () => {
