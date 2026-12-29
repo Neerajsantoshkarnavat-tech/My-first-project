@@ -271,7 +271,7 @@ function pickCat(id) {
     `<button type="button" data-id="${esc(c.id)}" style="--c:${esc(c.color)}" aria-pressed="${c.id === id}">${esc(c.name)}</button>`).join('');
 }
 function autoSort() {
-  const text = [$('taskText').value, ...draft.items.map((i) => i.text)].join(' ');
+  const text = [$('taskText').value, draft.listing ? draft.title : '', ...draft.items.map((i) => i.text)].join(' ');
   if (!draft.catTouched) {
     const guess = guessCategory(text, state.categories);
     if (guess && guess !== draft.cat) pickCat(guess);
@@ -282,6 +282,7 @@ function openTask(task, speak, at) {
   if (!state.categories.length) return toast('Add a category first.');
   const here = currentCat();
   draft = { task, catTouched: !!(task || here), priTouched: !!task, items: (task?.items || []).map((i) => ({ ...i })) };
+  draft.title = draft.items.length && task.text !== listName(task.cat) ? task.text : ''; // a list without a header is named after its category
   $('taskTitle').textContent = task ? 'Edit task' : 'New task';
   $('taskText').value = draft.items.length ? '' : task?.text || '';
   setListing(!!draft.items.length);
@@ -333,10 +334,11 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => { // leaving the app cuts the microphone off
   if (!document.hidden && listening) { keepAwake(true); listening.renew(); }
 });
+const runText = () => `Recording${mic !== MICS.task ? '' : draft.listing ? ' items. Pause after each one' : draft.items.length ? ' the header' : ''}. Tap the button to stop.`;
 function startVoice(which = MICS.task) {
   mic = which;
   const { btn, box, msg } = mic, listing = () => mic === MICS.task && draft.listing;
-  const run = () => (listing() ? 'Recording. Pause after each item. Tap the button to stop.' : 'Recording. Tap the button to stop.');
+  const run = runText;
   if (!canListen) { msg.textContent = `This browser can't listen directly. ${KEYBOARD_TIP}`; return; }
   before = box.value.trim();
   msg.textContent = run();
@@ -403,9 +405,11 @@ function showItems() {
 }
 function setListing(on) {
   draft.listing = on;
+  $('listHead').hidden = !on || !draft.title;
+  $('listHead').textContent = draft.title;
   $('itemize').setAttribute('aria-pressed', on);
-  $('listBox').hidden = !on;
-  $('taskText').placeholder = on ? 'Say or type an item, then return' : 'What needs doing?';
+  $('listBox').hidden = !on && !draft.items.length;
+  $('taskText').placeholder = on ? 'Say or type an item, then return' : draft.items.length ? 'Header for this list' : 'What needs doing?';
   $('taskText').enterKeyHint = on ? 'done' : 'enter';
   showItems();
 }
@@ -421,26 +425,27 @@ function addItems() {
   autoSort();
 }
 $('itemize').onclick = () => {
+  const box = $('taskText'), here = listening && mic === MICS.task;
+  clearTimeout(itemTimer);
   if (!draft.listing) {
-    if (draft.was && draft.was.text === $('taskText').value) { draft.items = draft.was.items; $('taskText').value = ''; } // switched off and on again
+    const first = !draft.items.length; // the first time, the box is turned into items; later it holds the header
+    if (!first) { draft.title = box.value.trim(); box.value = ''; }
     setListing(true);
     addItems();
   } else {
     addItems();
-    $('taskText').value = draft.items.map((i) => i.text).join(', ');
-    draft.was = { text: $('taskText').value, items: draft.items };
-    draft.items = [];
+    box.value = draft.title;
     setListing(false);
-    if (listening && mic === MICS.task) before = $('taskText').value;
   }
-  if (listening && mic === MICS.task) $('recMsg').textContent = draft.listing ? 'Recording. Pause after each item. Tap the button to stop.' : 'Recording. Tap the button to stop.';
+  if (here && listening) { listening.restart(); before = box.value.trim(); $('recMsg').textContent = runText(); } else $('recMsg').textContent = '';
 };
+$('listHead').onclick = () => $('itemize').click(); // tap the header to change it
 $('taskText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && draft.listing && !e.isComposing) { e.preventDefault(); addItems(); } });
 $('listBox').onkeydown = (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.blur(); } }; // Enter would save the whole task
 $('itemRows').oninput = (e) => { draft.items.find((i) => i.id === e.target.dataset.id).text = e.target.value; };
 $('itemRows').onclick = (e) => {
   const id = e.target.closest('[data-drop]')?.dataset.drop;
-  if (id) { draft.items = draft.items.filter((i) => i.id !== id); showItems(); autoSort(); }
+  if (id) { draft.items = draft.items.filter((i) => i.id !== id); setListing(draft.listing); autoSort(); }
 };
 $('untick').onclick = () => { draft.items.forEach((i) => { i.done = false; }); showItems(); };
 const listName = (cat = draft.cat) => { const n = find('categories', cat)?.name || 'My'; return /list$/i.test(n) ? n : `${n} list`; };
@@ -450,8 +455,7 @@ $('taskForm').onsubmit = async (e) => {
   e.preventDefault();
   if (draft.listing) addItems();
   const items = draft.items.map((i) => ({ ...i, text: i.text.trim() })).filter((i) => i.text);
-  const old = draft.task, named = old?.items?.length && old.text !== listName(old.cat); // a list keeps a name of its own
-  const text = !draft.listing ? $('taskText').value.trim() : !items.length ? '' : named ? old.text : listName();
+  const text = (draft.listing ? draft.title : $('taskText').value.trim()) || (items.length ? listName() : '');
   if (!text) { $('recMsg').textContent = draft.listing ? 'Say or type an item first.' : 'Say or type a task first.'; return; }
   const date = $('taskDate').value, time = $('taskTime').value;
   if (time && !date) { $('recMsg').textContent = 'Add a date to go with the time.'; $('recMsg').scrollIntoView(); return; }
