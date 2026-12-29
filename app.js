@@ -94,7 +94,7 @@ function homeView() {
     </div>`;
 }
 
-const bar = (extra = '') => `<div class="bar">${MENU}<button class="icon home" data-act="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3.5 11.5L12 4l8.5 7.5M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg></button>${extra}</div>`;
+const bar = (extra = '') => `<div class="bar">${MENU}<button class="icon home" data-act="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3.5 11.5L12 4l8.5 7.5M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg></button><span class="right"><button class="icon home" data-act="cal-open" aria-label="Calendar"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg></button>${extra}</span></div>`;
 
 function categoryView(c) {
   const mine = state.tasks.filter((t) => t.cat === c.id).sort(byPriority);
@@ -105,7 +105,7 @@ function categoryView(c) {
     <button class="body" data-act="edit-task" data-id="${t.id}">${esc(t.text)}${t.date ? `<small class="${!t.done && t.date < ymd(new Date()) ? 'late' : ''}">${esc(dayOf(t.date, t.time))}</small>` : ''}${t.items?.length ? `<small>${t.items.filter((i) => i.done).length} of ${t.items.length} ticked</small>` : ''}</button>
     ${t.priority !== 2 ? `<span class="pri p${t.priority}">${PRI[t.priority]}</span>` : ''}${lines(t)}</li>`;
   const open = mine.filter((t) => !t.done), done = prefs.get('done') === 'hide' ? [] : mine.filter((t) => t.done);
-  return `${bar('<button class="link" data-act="edit-cat">Edit category</button>')}<h1>${esc(c.name)}</h1>
+  return `${bar('<button class="icon home" data-act="edit-cat" aria-label="Edit category"><svg viewBox="0 0 24 24"><path d="M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19zM13.5 7l3.5 3.5"/></svg></button>')}<h1>${esc(c.name)}</h1>
     ${open.length ? `<ul class="list">${open.map(row).join('')}</ul>` : '<p class="empty">Nothing to do here. Tap the red button to add something by voice.</p>'}
     ${done.length ? `<h2 class="group">Done</h2><ul class="list">${done.map(row).join('')}</ul><button class="link" data-act="clear-done">Clear done tasks</button>` : ''}`;
 }
