@@ -1,5 +1,5 @@
 import * as db from './store.js';
-import { canListen, listen } from './voice.js';
+import { canListen, record } from './voice.js';
 import { readPhoto } from './scan.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import * as prefs from './settings.js';
@@ -299,27 +299,56 @@ const KEYBOARD_TIP = `Tap the text box, then tap the microphone on your keyboard
 // Installed iPhone apps can turn the mic on yet never get any words; Safari itself does.
 const INSTALLED_IOS = IOS && navigator.standalone === true;
 const SAFARI_TIP = 'iPhone may be blocking voice in the installed app. Open Jotbox in Safari and tap the red button there.';
+let clockTimer, awake = null, before = '';
 function micState(on) {
   $('recBtn').classList.toggle('on', on);
-  $('recBtn').setAttribute('aria-label', on ? 'Stop listening' : 'Start listening');
+  $('recBtn').setAttribute('aria-label', on ? 'Stop recording' : 'Start recording');
+  clearInterval(clockTimer);
+  $('recClock').hidden = !on;
+  if (on) {
+    const start = Date.now(), tick = () => { const s = Math.floor((Date.now() - start) / 1000); $('recClock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    tick();
+    clockTimer = setInterval(tick, 500);
+  }
+  keepAwake(on);
 }
+/** The phone would lock during a long recording, and that ends it. */
+async function keepAwake(on) {
+  if (!on) { awake?.release().catch(() => {}); awake = null; return; }
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (listening) awake = lock; else lock.release();
+  } catch { /* not supported or battery is low */ }
+}
+document.addEventListener('visibilitychange', () => { // leaving the app cuts the microphone off
+  if (!document.hidden && listening) { keepAwake(true); listening.renew(); }
+});
 function startVoice() {
   if (!canListen) { $('recMsg').textContent = `This browser can't listen directly. ${KEYBOARD_TIP}`; return; }
-  const before = $('taskText').value.trim();
-  micState(true);
-  $('recMsg').textContent = 'Listening. Say your task.';
-  listening = listen({
+  before = $('taskText').value.trim();
+  $('recMsg').textContent = 'Recording. Tap the button to stop.';
+  listening = record({
     lang: prefs.get('voice'),
-    onText(t) { $('taskText').value = before ? `${before} ${t}` : t.charAt(0).toUpperCase() + t.slice(1); autoSort(); },
+    onText(t) {
+      const box = $('taskText');
+      box.value = before ? `${before} ${t}` : t.charAt(0).toUpperCase() + t.slice(1);
+      box.scrollTop = box.scrollHeight;
+      if ($('recBtn').classList.contains('on')) $('recMsg').textContent = 'Recording. Tap the button to stop.';
+      autoSort();
+    },
+    onQuiet() { $('recMsg').textContent = `Still recording, but no words came through yet. ${INSTALLED_IOS ? SAFARI_TIP : 'Speak a little louder or closer.'}`; },
     onEnd(reason) {
       listening = null;
       micState(false);
-      $('recMsg').textContent = reason === 'ok' ? 'Check it, then save. Tap the mic to add more.'
+      $('recMsg').textContent = reason === 'ok' ? 'Stopped. Tap the mic to add more, or save.'
+        : reason === 'limit' ? 'Stopped after 30 minutes. Tap the mic to carry on.'
+        : $('taskText').value.trim() && reason !== 'no-speech' ? 'The phone stopped the recording. Your words are kept. Tap the mic to carry on.'
         : reason === 'no-speech' ? `No words came through. ${INSTALLED_IOS ? SAFARI_TIP : `Tap the mic to try again, or: ${KEYBOARD_TIP}`}`
         : reason === 'not-allowed' ? `The microphone isn't on here. If you just allowed it, tap the mic again. Otherwise: ${KEYBOARD_TIP}`
         : `Voice isn't available right now (${reason}). ${KEYBOARD_TIP}`;
     },
   });
+  micState(true);
 }
 function cancelVoice() {
   if (!listening) return;
@@ -328,8 +357,15 @@ function cancelVoice() {
   micState(false);
   $('recMsg').textContent = '';
 }
-$('recBtn').onclick = () => (listening ? listening.stop() : startVoice());
-$('taskText').oninput = () => { cancelVoice(); autoSort(); };
+$('recBtn').onclick = () => {
+  if (listening && $('recBtn').classList.contains('on')) { micState(false); $('recMsg').textContent = 'Stopping…'; listening.stop(); return; }
+  listening?.stop(); // still collecting the last words: finish that first
+  startVoice();
+};
+$('taskText').oninput = () => { // typing does not end a recording; new words go after the edited text
+  if (listening) { listening.restart(); before = $('taskText').value.trim(); }
+  autoSort();
+};
 $('taskDlg').addEventListener('close', cancelVoice);
 $('taskCats').onclick = (e) => { const b = e.target.closest('button'); if (b) { draft.catTouched = true; pickCat(b.dataset.id); } };
 $('taskForm').onsubmit = async (e) => {

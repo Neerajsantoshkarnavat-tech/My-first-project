@@ -140,3 +140,5 @@ input,textarea,select{font-size:max(16px,calc(17px*var(--k)))}
 .hours,.agenda,.days{touch-action:pan-y pinch-zoom}
 .col hr{overflow:visible}
 select{padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--soft) 50%),linear-gradient(-45deg,transparent 50%,var(--soft) 50%);background-size:6px 6px;background-position:right 19px center,right 13px center;background-repeat:no-repeat}
+.halt,.mic.on .go{display:none}.mic.on .halt{display:block}
+#recClock{margin:0;font-weight:700;font-variant-numeric:tabular-nums;color:var(--red)}
