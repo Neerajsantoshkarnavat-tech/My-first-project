@@ -1,5 +1,5 @@
 import * as db from './store.js';
-import { canListen, record } from './voice.js';
+import { canListen, record, letGo, trace } from './voice.js';
 import { readPhoto } from './scan.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import * as prefs from './settings.js';
@@ -271,8 +271,7 @@ function pickCat(id) {
     `<button type="button" data-id="${esc(c.id)}" style="--c:${esc(c.color)}" aria-pressed="${c.id === id}">${esc(c.name)}</button>`).join('');
 }
 function autoSort() {
-  const text = [$('taskText').value, ...draft.items.map((i) => i.text)].join(' ');
-  $('toList').hidden = !!draft.items.length || splitItems($('taskText').value).length < 2;
+  const text = [$('taskText').value, draft.listing ? draft.title : '', ...draft.items.map((i) => i.text)].join(' ');
   if (!draft.catTouched) {
     const guess = guessCategory(text, state.categories);
     if (guess && guess !== draft.cat) pickCat(guess);
@@ -283,10 +282,10 @@ function openTask(task, speak, at) {
   if (!state.categories.length) return toast('Add a category first.');
   const here = currentCat();
   draft = { task, catTouched: !!(task || here), priTouched: !!task, items: (task?.items || []).map((i) => ({ ...i })) };
-  $('itemAdd').value = $('itemMsg').textContent = '';
-  showItems();
+  draft.title = draft.items.length && task.text !== listName(task.cat) ? task.text : ''; // a list without a header is named after its category
   $('taskTitle').textContent = task ? 'Edit task' : 'New task';
-  $('taskText').value = task?.text || '';
+  $('taskText').value = draft.items.length ? '' : task?.text || '';
+  setListing(!!draft.items.length);
   $('taskDel').hidden = !task;
   $('recMsg').textContent = '';
   $('taskDate').value = task?.date || at?.date || '';
@@ -303,12 +302,11 @@ const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform 
 const KEYBOARD_TIP = `Tap the text box, then tap the microphone on your keyboard${IOS ? ' (bottom right)' : ''} and speak.`;
 // Installed iPhone apps can turn the mic on yet never get any words; Safari itself does.
 const INSTALLED_IOS = IOS && navigator.standalone === true;
-const SAFARI_TIP = 'iPhone may be blocking voice in the installed app. Open Jotbox in Safari and tap the red button there.';
+const SAFARI_TIP = 'Close Jotbox fully, open it again and try once more. If that fails, use Jotbox in Safari.';
+const details = () => ` (Details: ${trace()})`; // a screenshot of this shows what the phone did
 let clockTimer, awake = null, before = '';
-// The task sheet has two microphones, for the task itself and for its list; the appointment sheet has them for its name and description.
 const MICS = {
   task: { btn: $('recBtn'), box: $('taskText'), msg: $('recMsg'), clock: $('recClock'), label: 'Start recording' },
-  list: { btn: $('itemMic'), box: $('itemAdd'), msg: $('itemMsg'), clock: $('itemClock'), label: 'Speak items' },
   note: { btn: $('noteMic'), box: $('recNotes'), msg: $('noteMsg'), clock: $('noteClock'), label: 'Speak the description' },
   name: { btn: $('nameMic'), box: $('recName'), msg: $('nameMsg'), clock: $('nameClock'), label: 'Speak what it is for' },
 };
@@ -336,30 +334,35 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => { // leaving the app cuts the microphone off
   if (!document.hidden && listening) { keepAwake(true); listening.renew(); }
 });
+const runText = () => `Recording${mic !== MICS.task ? '' : draft.listing ? ' items. Pause after each one' : draft.items.length ? ' the header' : ''}. Tap the button to stop.`;
 function startVoice(which = MICS.task) {
   mic = which;
-  const { btn, box, msg } = mic, list = mic === MICS.list, RUN = list ? 'Recording. Say the items with "and" between them.' : 'Recording. Tap the button to stop.';
+  const { btn, box, msg } = mic, listing = () => mic === MICS.task && draft.listing;
+  const run = runText;
   if (!canListen) { msg.textContent = `This browser can't listen directly. ${KEYBOARD_TIP}`; return; }
   before = box.value.trim();
-  msg.textContent = RUN;
+  msg.textContent = run();
   listening = record({
     lang: prefs.get('voice'),
+    keep: IOS,
     onText(t) {
       box.value = before ? `${before} ${t}` : t.charAt(0).toUpperCase() + t.slice(1);
       box.scrollTop = box.scrollHeight;
       box.scrollLeft = box.scrollWidth;
-      if (btn.classList.contains('on')) msg.textContent = RUN;
+      if (btn.classList.contains('on')) msg.textContent = run();
       if (mic === MICS.task) autoSort();
+      clearTimeout(itemTimer);
+      if (listing()) itemTimer = setTimeout(addItems, 1500); // a pause ends the item
     },
-    onQuiet() { msg.textContent = `Still recording, but no words came through yet. ${INSTALLED_IOS ? SAFARI_TIP : 'Speak a little louder or closer.'}`; },
+    onQuiet() { msg.textContent = `Still recording, but no words came through yet. ${INSTALLED_IOS ? SAFARI_TIP : 'Speak a little louder or closer.'}${details()}`; },
     onEnd(reason) {
       listening = null;
       micState(false);
-      if (list && box.value.trim()) { addItems(); if (reason === 'ok') { msg.textContent = 'Added. Tap the mic to add more.'; return; } }
+      if (listing()) addItems();
       msg.textContent = reason === 'ok' ? 'Stopped. Tap the mic to add more, or save.'
         : reason === 'limit' ? 'Stopped after 30 minutes. Tap the mic to carry on.'
-        : (list ? draft.items.length : box.value.trim()) && reason !== 'no-speech' ? 'The phone stopped the recording. Your words are kept. Tap the mic to carry on.'
-        : reason === 'no-speech' ? `No words came through. ${INSTALLED_IOS ? SAFARI_TIP : `Tap the mic to try again, or: ${KEYBOARD_TIP}`}`
+        : (box.value.trim() || (listing() && draft.items.length)) && reason !== 'no-speech' ? 'The phone stopped the recording. Your words are kept. Tap the mic to carry on.'
+        : reason === 'no-speech' ? `No words came through. ${INSTALLED_IOS ? SAFARI_TIP : `Tap the mic to try again, or: ${KEYBOARD_TIP}`}${details()}`
         : reason === 'not-allowed' ? `The microphone isn't on here. If you just allowed it, tap the mic again. Otherwise: ${KEYBOARD_TIP}`
         : `Voice isn't available right now (${reason}). ${KEYBOARD_TIP}`;
     },
@@ -373,6 +376,10 @@ function cancelVoice() {
   micState(false);
   mic.msg.textContent = '';
 }
+/** When a form closes: no more recording, and the microphone goes back to the phone. */
+function endVoice() { clearTimeout(itemTimer); cancelVoice(); letGo(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden && !listening) letGo(); });
+let itemTimer;
 for (const m of Object.values(MICS)) {
   m.btn.onclick = () => {
     if (listening && m.btn.classList.contains('on')) { micState(false); m.msg.textContent = 'Stopping…'; listening.stop(); return; }
@@ -386,51 +393,70 @@ for (const m of Object.values(MICS)) {
     startVoice(m);
   };
   m.box.oninput = () => { // typing does not end a recording; new words go after the edited text
-    if (listening && mic === m) { listening.restart(); before = m.box.value.trim(); }
+    if (listening && mic === m) { clearTimeout(itemTimer); listening.restart(); before = m.box.value.trim(); }
     if (m === MICS.task) autoSort();
   };
 }
 
-/* The tick-off list inside a task */
+/* Itemize: what is said or typed in the task box becomes a tick-off list below it */
 function showItems() {
   $('itemRows').innerHTML = draft.items.map((i) => `<li class="${i.done ? 'done' : ''}"><input value="${esc(i.text)}" data-id="${esc(i.id)}" aria-label="Item" autocomplete="off"><button type="button" class="icon" data-drop="${esc(i.id)}" aria-label="Remove ${esc(i.text)}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>`).join('');
   $('untick').hidden = !draft.items.some((i) => i.done);
 }
-function addItems(text = $('itemAdd').value) {
-  draft.items.push(...splitItems(text).map((t) => ({ id: uid(), text: t, done: false })));
-  $('itemAdd').value = '';
-  if (listening && mic === MICS.list) { listening.restart(); before = ''; } // recording goes on with the next items
+function setListing(on) {
+  draft.listing = on;
+  $('listHead').hidden = !on || !draft.title;
+  $('listHead').textContent = draft.title;
+  $('itemize').setAttribute('aria-pressed', on);
+  $('listBox').hidden = !on && !draft.items.length;
+  $('taskText').placeholder = on ? 'Say or type an item, then return' : draft.items.length ? 'Header for this list' : 'What needs doing?';
+  $('taskText').enterKeyHint = on ? 'done' : 'enter';
+  showItems();
+}
+/** Moves the words in the task box into the list. A recording goes on with the next item. */
+function addItems() {
+  clearTimeout(itemTimer);
+  const box = $('taskText'), items = splitItems(box.value).map((t) => ({ id: uid(), text: t, done: false }));
+  box.value = '';
+  if (listening && mic === MICS.task) { listening.restart(); before = ''; }
+  if (!items.length) return;
+  draft.items.push(...items);
   showItems();
   autoSort();
 }
-$('itemOk').onclick = () => { addItems(); if (!listening) $('itemAdd').focus(); };
-$('listBox').onkeydown = (e) => {
-  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
-  e.preventDefault(); // Enter would save the whole task
-  if (e.target === $('itemAdd')) addItems(); else $('itemAdd').focus();
+$('itemize').onclick = () => {
+  const box = $('taskText'), here = listening && mic === MICS.task;
+  clearTimeout(itemTimer);
+  if (!draft.listing) {
+    const first = !draft.items.length; // the first time, the box is turned into items; later it holds the header
+    if (!first) { draft.title = box.value.trim(); box.value = ''; }
+    setListing(true);
+    addItems();
+  } else {
+    addItems();
+    box.value = draft.title;
+    setListing(false);
+  }
+  if (here && listening) { listening.restart(); before = box.value.trim(); $('recMsg').textContent = runText(); } else $('recMsg').textContent = '';
 };
+$('listHead').onclick = () => $('itemize').click(); // tap the header to change it
+$('taskText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && draft.listing && !e.isComposing) { e.preventDefault(); addItems(); } });
+$('listBox').onkeydown = (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.blur(); } }; // Enter would save the whole task
 $('itemRows').oninput = (e) => { draft.items.find((i) => i.id === e.target.dataset.id).text = e.target.value; };
 $('itemRows').onclick = (e) => {
   const id = e.target.closest('[data-drop]')?.dataset.drop;
-  if (id) { draft.items = draft.items.filter((i) => i.id !== id); showItems(); autoSort(); }
+  if (id) { draft.items = draft.items.filter((i) => i.id !== id); setListing(draft.listing); autoSort(); }
 };
 $('untick').onclick = () => { draft.items.forEach((i) => { i.done = false; }); showItems(); };
-const listName = () => { const n = find('categories', draft.cat).name; return /list$/i.test(n) ? n : `${n} list`; };
-$('toList').onclick = () => {
-  const text = $('taskText').value;
-  if (mic === MICS.task) cancelVoice();
-  addItems(text);
-  $('taskText').value = listName();
-  $('toList').hidden = true;
-};
-$('taskDlg').addEventListener('close', cancelVoice);
+const listName = (cat = draft.cat) => { const n = find('categories', cat)?.name || 'My'; return /list$/i.test(n) ? n : `${n} list`; };
+$('taskDlg').addEventListener('close', endVoice);
 $('taskCats').onclick = (e) => { const b = e.target.closest('button'); if (b) { draft.catTouched = true; pickCat(b.dataset.id); } };
 $('taskForm').onsubmit = async (e) => {
   e.preventDefault();
-  if ($('itemAdd').value.trim()) addItems();
+  if (draft.listing) addItems();
   const items = draft.items.map((i) => ({ ...i, text: i.text.trim() })).filter((i) => i.text);
-  const text = $('taskText').value.trim() || (items.length ? listName() : '');
-  if (!text) { $('recMsg').textContent = 'Say or type a task first.'; return; }
+  const text = (draft.listing ? draft.title : $('taskText').value.trim()) || (items.length ? listName() : '');
+  if (!text) { $('recMsg').textContent = draft.listing ? 'Say or type an item first.' : 'Say or type a task first.'; return; }
   const date = $('taskDate').value, time = $('taskTime').value;
   if (time && !date) { $('recMsg').textContent = 'Add a date to go with the time.'; $('recMsg').scrollIntoView(); return; }
   const task = { id: uid(), done: false, created: Date.now(), ...draft.task, text, cat: draft.cat, priority: seg.taskPri, date, time, items };
@@ -516,7 +542,7 @@ function stopReading() {
   reading = null;
   $('scanMsg').textContent = '';
 }
-$('recDlg').addEventListener('close', () => { stopReading(); cancelVoice(); });
+$('recDlg').addEventListener('close', () => { stopReading(); endVoice(); });
 async function readAppointment(blob) {
   stopReading();
   if (!canFill('recDate') || !canFill('recTime')) return; // already has an appointment

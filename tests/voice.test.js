@@ -2,10 +2,10 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 // A stand-in for the phone's recognizer. Only one session can hold the mic; a second one stays silent.
-let mic = null, made = [], reportsEnd = false, clock = 0;
+let mic = null, made = [], reportsEnd = false, onlyFirst = false, clock = 0;
 class Fake {
   constructor() { made.push(this); this.results = []; }
-  start() { if (mic) return; mic = this; this.onstart?.(); }
+  start() { if (mic || (onlyFirst && made.length > 1)) return; mic = this; this.onstart?.(); }
   say(text, isFinal = false) {
     assert.equal(mic, this, 'this session has the microphone');
     if (this.results.at(-1)?.isFinal === false) this.results.pop();
@@ -18,18 +18,18 @@ class Fake {
 }
 globalThis.self = globalThis;
 globalThis.SpeechRecognition = Fake;
-const { record, joinResults, LIMIT } = await import('../voice.js');
+const { record, joinResults, letGo, LIMIT } = await import('../voice.js');
 
 const tick = (ms) => { for (let i = 0; i < ms; i += 20) mock.timers.tick(20); }; // small steps, so timers set by timers run on time
 const last = () => made.at(-1);
-function start() {
+function start(keep = false) {
   const log = { text: '', end: null, quiet: 0 };
-  log.ctl = record({ lang: 'en-GB', onText: (t) => { log.text = t; }, onQuiet: () => { log.quiet++; }, onEnd: (r) => { assert.equal(log.end, null, 'ends once'); log.end = r; } });
+  log.ctl = record({ lang: 'en-GB', keep, onText: (t) => { log.text = t; }, onQuiet: () => { log.quiet++; }, onEnd: (r) => { assert.equal(log.end, null, 'ends once'); log.end = r; } });
   return log;
 }
 const phone = (name, fn) => test(name, () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: clock += 1e8 });
-  mic = null; reportsEnd = false;
+  mic = null; reportsEnd = false; onlyFirst = false; made = [];
   try { fn(); } finally { mock.timers.reset(); }
 });
 
@@ -90,6 +90,7 @@ phone('refusal, repeated failure and the time limit end it', () => {
 phone('typing keeps the recording and starts a new text', () => {
   const s = start(); tick(100); last().say('old words', true);
   s.ctl.restart(); tick(300); s.ctl.restart(); tick(1700);
+  assert.equal(made.length, 1);
   last().say('new words', true);
   assert.deepEqual([s.text, s.end], ['new words', null]);
   s.ctl.cancel();
@@ -97,4 +98,46 @@ phone('typing keeps the recording and starts a new text', () => {
 test('repeated results count once', () => {
   assert.equal(joinResults(['Buy', 'buy milk', 'buy milk and eggs']), 'buy milk and eggs');
   assert.equal(joinResults(['call mum', ' tomorrow ', '']), 'call mum tomorrow');
+});
+
+phone('iPhone, where only the first session ever gives words: stop and record many times', () => {
+  onlyFirst = true;
+  for (let n = 0; n < 5; n++) {
+    const s = start(true); tick(300);
+    last().say(`item${n}`); tick(300); last().say(`item${n} big`, n % 2 === 0); tick(200);
+    s.ctl.stop(); tick(800);
+    assert.deepEqual([s.text, s.end], [`item${n} big`, 'ok']);
+    if (n % 2) last().say(`item${n} big`, true); // the phone settles the sentence after stop
+    if (n === 2) { last().say('said while stopped', true); assert.equal(s.text, 'item2 big'); }
+    tick(60000);
+  }
+  assert.equal(made.length, 1);
+  letGo();
+  assert.equal(mic, null);
+});
+phone('iPhone: long silences do not close the only session', () => {
+  onlyFirst = true;
+  const s = start(true); tick(100); last().say('one', true); tick(300000); last().say('two', true);
+  assert.deepEqual([s.text, made.length], ['one two', 1]);
+  s.ctl.cancel();
+});
+phone('iPhone: taking words over one item at a time', () => {
+  onlyFirst = true;
+  const s = start(true); tick(100);
+  last().say('milk'); tick(1500); s.ctl.restart();
+  last().say('Milk eggs'); assert.equal(s.text, 'eggs'); // same sentence goes on
+  tick(1500); s.ctl.restart();
+  last().say('Milk eggs', true); tick(300); last().say('bread'); assert.equal(s.text, 'bread'); // sentence settled, a new one begins
+  tick(1500); s.ctl.restart();
+  last().say('brown rice'); assert.equal(s.text, 'brown rice'); // begun again without settling
+  s.ctl.cancel();
+});
+phone('iPhone: a paused session that dies is replaced, and a forgotten one is let go', () => {
+  reportsEnd = true;
+  const a = start(true); tick(100); last().say('x', true); a.ctl.stop(); tick(800);
+  last().free(); tick(100);
+  const b = start(true); tick(600); last().say('y', true); b.ctl.stop(); tick(800);
+  assert.deepEqual([b.text, made.length], ['y', 2]);
+  tick(11 * 60000);
+  assert.equal(mic, null);
 });
