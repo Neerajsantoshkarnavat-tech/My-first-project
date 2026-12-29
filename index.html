@@ -61,17 +61,13 @@
       <textarea id="taskText" rows="3" aria-label="Task" placeholder="What needs doing?"></textarea>
       <button type="button" class="mic small" id="recBtn" aria-label="Start recording"><svg class="go" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg class="halt" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
     </div>
-    <button type="button" class="link" id="toList" hidden>Turn this into a tick-off list</button>
+    <button type="button" class="chip-btn" id="itemize" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M12 6.5h8M12 12.5h8M12 18.5h8"/></svg>Itemize</button>
     <p id="recClock" aria-hidden="true" hidden></p>
     <p id="recMsg" class="hint" role="status"></p>
-    <fieldset id="listBox"><legend>Tick-off list (optional)</legend>
-      <ul id="itemRows"></ul>
-      <div class="say"><input id="itemAdd" aria-label="Add items" placeholder="Milk, eggs and bread" autocomplete="off" enterkeyhint="enter">
-        <button type="button" class="secondary" id="itemOk">Add</button>
-        <button type="button" class="mic small" id="itemMic" aria-label="Speak items"><svg class="go" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg class="halt" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button></div>
-      <p id="itemClock" aria-hidden="true" hidden></p><p id="itemMsg" class="hint" role="status"></p>
+    <div id="listBox" hidden>
+      <ul id="itemRows" aria-label="Items"></ul>
       <button type="button" class="link" id="untick" hidden>Untick everything</button>
-    </fieldset>
+    </div>
     <fieldset><legend>Category</legend><div id="taskCats" class="chips"></div></fieldset>
     <fieldset><legend>Priority</legend><div class="seg" data-seg="taskPri"></div></fieldset>
     <div class="pair">

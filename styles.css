@@ -148,6 +148,9 @@ select{padding-right:34px;background-image:linear-gradient(45deg,transparent 50%
 .items .check{width:100%;height:auto;min-height:46px;display:flex;align-items:center;gap:12px;text-align:left}.items .check i{flex:none;width:24px;height:24px;border-radius:7px}.items .check span{overflow-wrap:anywhere;min-width:0}
 .items li:not(.done) .check svg{display:none}.items .done span,#itemRows .done input{color:var(--soft);text-decoration:line-through}
 #itemRows{list-style:none;margin:0;padding:0}#itemRows li{display:flex;align-items:center;gap:4px;margin-bottom:6px}#itemRows input{flex:1;min-width:0}
-#listBox .say{gap:8px}#itemAdd{flex:1;min-width:0}#itemOk{padding:0 14px;flex:none;width:auto}#itemMsg:empty,#noteMsg:empty,#nameMsg:empty{display:none}
-#itemClock,#noteClock,#nameClock{margin:6px 0 0;font-weight:700;font-variant-numeric:tabular-nums;color:var(--red)}
+#noteMsg:empty,#nameMsg:empty{display:none}
+#noteClock,#nameClock{margin:6px 0 0;font-weight:700;font-variant-numeric:tabular-nums;color:var(--red)}
 .say input{flex:1;min-width:0}
+.chip-btn{justify-self:start;display:flex;align-items:center;gap:8px;min-height:46px;padding:0 18px 0 14px;border-radius:99px;background:var(--field);border:2px solid transparent;font-weight:600}.chip-btn svg{width:22px;height:22px}
+.chip-btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#recMsg{min-height:calc(1.4em)}#recMsg,#recClock{margin:0}
