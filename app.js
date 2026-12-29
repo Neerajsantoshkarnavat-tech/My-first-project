@@ -188,7 +188,6 @@ function openAdd(date, time = '') {
 const addWith = (fn) => () => { $('addDlg').close(); fn(); };
 $('addAppt').onclick = addWith(() => openReceipt(null, addAt));
 $('addTask').onclick = addWith(() => openTask(null, false, addAt));
-$('addVoice').onclick = addWith(() => openTask(null, true, addAt));
 $('view').addEventListener('click', (e) => { // an empty spot in the hours adds something there
   const col = e.target.closest('.col');
   if (!col || e.target.closest('.slot')) return;
@@ -306,10 +305,11 @@ const KEYBOARD_TIP = `Tap the text box, then tap the microphone on your keyboard
 const INSTALLED_IOS = IOS && navigator.standalone === true;
 const SAFARI_TIP = 'iPhone may be blocking voice in the installed app. Open Jotbox in Safari and tap the red button there.';
 let clockTimer, awake = null, before = '';
-// The sheet has two microphones: one for the task itself and one for its list.
+// The task sheet has two microphones, for the task itself and for its list; the appointment sheet has one.
 const MICS = {
   task: { btn: $('recBtn'), box: $('taskText'), msg: $('recMsg'), clock: $('recClock'), label: 'Start recording' },
   list: { btn: $('itemMic'), box: $('itemAdd'), msg: $('itemMsg'), clock: $('itemClock'), label: 'Speak items' },
+  note: { btn: $('noteMic'), box: $('recNotes'), msg: $('noteMsg'), clock: $('noteClock'), label: 'Speak the description' },
 };
 let mic = MICS.task;
 function micState(on) {
@@ -348,7 +348,7 @@ function startVoice(which = MICS.task) {
       box.scrollTop = box.scrollHeight;
       box.scrollLeft = box.scrollWidth;
       if (btn.classList.contains('on')) msg.textContent = RUN;
-      if (!list) autoSort();
+      if (mic === MICS.task) autoSort();
     },
     onQuiet() { msg.textContent = `Still recording, but no words came through yet. ${INSTALLED_IOS ? SAFARI_TIP : 'Speak a little louder or closer.'}`; },
     onEnd(reason) {
@@ -500,7 +500,7 @@ function openReceipt(r, at) {
   $('recTime').value = f.time;
   $('recLead').value = String(r ? r.lead || 0 : prefs.get('lead'));
   $('recNotes').value = r?.notes || '';
-  $('recErr').textContent = '';
+  $('recErr').textContent = $('noteMsg').textContent = '';
   $('recDel').hidden = !r;
   $('camFile').value = $('libFile').value = '';
   showPreview();
@@ -515,7 +515,7 @@ function stopReading() {
   reading = null;
   $('scanMsg').textContent = '';
 }
-$('recDlg').addEventListener('close', stopReading);
+$('recDlg').addEventListener('close', () => { stopReading(); cancelVoice(); });
 async function readAppointment(blob) {
   stopReading();
   if (!canFill('recDate') || !canFill('recTime')) return; // already has an appointment
