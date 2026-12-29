@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEED_CATEGORIES as C, guessCategory, soundsUrgent, buildIcs, toFields, toTimestamp } from '../lib.js';
+import { SEED_CATEGORIES as C, guessCategory, soundsUrgent, buildIcs, toFields, toTimestamp, splitItems } from '../lib.js';
 
 test('sorts spoken tasks into categories', () => {
   assert.equal(guessCategory('Buy milk and eggs', C), 'groceries');
@@ -25,4 +25,17 @@ test('calendar file has an alarm, escaping and folded lines', () => {
   assert.match(ics, /Shoes\\, size 9\\;/);
   assert.match(ics, /DESCRIPTION:a\\nb/);
   for (const l of ics.split('\r\n')) assert.ok(Buffer.byteLength(l) <= 75);
+});
+
+test('splits text into list items', () => {
+  const is = (text, ...items) => assert.deepEqual(splitItems(text), items);
+  is('milk, eggs and bread', 'Milk', 'Eggs', 'Bread');
+  is('I need to buy milk and eggs and 2 kg rice.', 'Milk', 'Eggs', '2 kg rice');
+  is('Milk, salt and pepper, eggs, and bread', 'Milk', 'Salt and pepper', 'Eggs', 'Bread');
+  is('milk next brandy comma sandwiches', 'Milk', 'Brandy', 'Sandwiches');
+  is('- milk\n- eggs\n\n• bread', 'Milk', 'Eggs', 'Bread');
+  is('Milch und Brot', 'Milch', 'Brot');
+  is('Butter', 'Butter');
+  is('call the bank', 'Call the bank');
+  is(' , ');
 });

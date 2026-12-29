@@ -72,3 +72,15 @@ export function buildIcs(r, now = Date.now()) {
 export const googleUrl = (r) => 'https://calendar.google.com/calendar/render?' + new URLSearchParams({
   action: 'TEMPLATE', text: r.title, dates: `${utc(r.at)}/${utc(r.at + HOUR)}`, details: r.notes || '',
 });
+
+/**
+ * Splits spoken or typed text into list items: at new lines, commas, "comma", "next" and "and".
+ * With commas, "and" counts only at the end, so "milk, salt and pepper, eggs and bread" gives four items.
+ */
+export function splitItems(text) {
+  const parts = text.replace(/^\s*(?:(?:i|we)\s+(?:need|want|have)\s+(?:to\s+)?)?(?:(?:buy|get)\s+)?/i, '')
+    .split(/\s*[\n,;•]\s*|\s+(?:comma|next)\s+/i).filter((p) => p.trim());
+  const last = parts.pop();
+  if (last) parts.push(...last.split(/\s+(?:and|und|&)\s+/i));
+  return parts.map((p) => p.trim().replace(/^(?:and|und|&|[-*])\s+/i, '').replace(/[.\s]+$/, '')).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1));
+}
