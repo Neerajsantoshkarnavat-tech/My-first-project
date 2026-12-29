@@ -16,6 +16,7 @@ export const GROUPS = [
     { id: 'order', label: 'Order categories by', values: { priority: 'Priority', name: 'Name', count: 'Most to do' } },
     { id: 'category', label: 'Usual category', values: { '': 'Chores' } }, // filled with the real categories
     { id: 'done', label: 'Done tasks', values: { show: 'Show', hide: 'Hide' } },
+    { id: 'engine', label: 'Recording', values: { live: 'Words while I speak', after: 'Words after I stop' } },
     { id: 'voice', label: 'Voice language', values: { '': 'Same as phone', 'en-GB': 'English (UK)', 'en-US': 'English (US)', 'en-IN': 'English (India)', 'de-DE': 'German', 'hi-IN': 'Hindi', 'mr-IN': 'Marathi', 'fr-FR': 'French', 'es-ES': 'Spanish', 'it-IT': 'Italian', 'nl-NL': 'Dutch', 'pl-PL': 'Polish', 'tr-TR': 'Turkish' } },
   ] },
   { title: 'Calendar and reminders', items: [
@@ -25,7 +26,7 @@ export const GROUPS = [
   ] },
 ];
 // Object keys that look like numbers sort first, so defaults are written out.
-const DEFAULTS = { mode: 'auto', accent: 'red', text: 'normal', tiles: 'tiles', start: 'home', order: 'priority', category: '', done: 'show', voice: '', week: '1', clock: 'auto', lead: '0', view: 'month' };
+const DEFAULTS = { mode: 'auto', accent: 'red', text: 'normal', tiles: 'tiles', start: 'home', order: 'priority', category: '', done: 'show', voice: '', engine: 'live', week: '1', clock: 'auto', lead: '0', view: 'month' };
 
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* use the defaults */ }

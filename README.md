@@ -3,6 +3,7 @@
 A phone app for tasks, chores, ideas and receipts. It is a plain web app with no build step, installed from the browser to the home screen.
 
 - **Speak a task:** tap the red microphone. The app picks a category from the words; you can change it before saving.
+- **Two ways to record** (Settings): live, with the phone's speech service (`voice.js`), or after stop, on the phone itself (`recorder.js`, `sound.js`, `speech/`). `speech/` holds Whisper base (OpenAI, Apache 2.0, ONNX export by onnx-community), transformers.js 4.4.0 and onnxruntime-web 1.31.1.
 - **Tick-off lists:** tap Itemize in a task and each thing said or typed becomes an item to tick.
 - **Calendar:** swipe right on the home screen. Month, week, 3-day, day and schedule views of appointments and dated tasks (`calendar.js`).
 - **Side menu:** Google Drive account and sync, calendar views, and settings (`settings.js`) such as colour theme, text size and voice language.

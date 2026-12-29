@@ -1,5 +1,6 @@
 import * as db from './store.js';
 import { canListen, record, letGo, trace } from './voice.js';
+import { canRecord, prepare, recordSound, letGoMic } from './recorder.js';
 import { readPhoto } from './scan.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import * as prefs from './settings.js';
@@ -67,6 +68,7 @@ function render() {
   if (page !== showCalendar) shownCal = '';
   else if (before === shownCal && scroll !== undefined) $('calScroll').scrollTop = scroll;
   else scrollCalendar();
+  if (page === optionsView) showReader();
   showBadge();
 }
 
@@ -138,10 +140,32 @@ function optionsView() {
     const keys = Object.keys(values).sort((a, b) => (/^\d+$/.test(a) && i.id === 'week' ? ((+a + 6) % 7) - ((+b + 6) % 7) : 0));
     return `<label class="opt">${i.label}<select data-pref="${i.id}">${keys.map((k) => `<option value="${esc(k)}" ${k === now ? 'selected' : ''}>${esc(values[k])}</option>`).join('')}</select></label>`;
   };
-  return `${bar()}<h1>Settings</h1>${prefs.GROUPS.map((g) => `<h2 class="group">${g.title}</h2>${g.items.map(control).join('')}`).join('')}
+  const offered = (i) => i.id !== 'engine' || (canRecord && !db.hosted);
+  return `${bar()}<h1>Settings</h1>${prefs.GROUPS.map((g) => `<h2 class="group">${g.title}</h2>${g.items.filter(offered).map((i) => control(i) + (i.id === 'engine' ? '<div id="engineInfo" role="status"></div>' : '')).join('')}`).join('')}
     <p class="hint">These choices apply to this phone only.</p><button class="link" data-act="reset-options">Reset settings</button>`;
 }
-$('view').addEventListener('change', (e) => { if (e.target.dataset.pref) { prefs.set(e.target.dataset.pref, e.target.value); if (['text', 'clock'].includes(e.target.dataset.pref)) showDrive(); } });
+$('view').addEventListener('change', (e) => { if (e.target.dataset.pref) { prefs.set(e.target.dataset.pref, e.target.value); if (['text', 'clock'].includes(e.target.dataset.pref)) showDrive(); if (e.target.dataset.pref === 'engine') { getReader(); showReader(); } } });
+
+/* The reader that turns recorded sound into text, for "Words after I stop" */
+const bySound = () => canRecord && !db.hosted && prefs.get('engine') === 'after';
+const reader = { state: '', part: 0 };
+let readerJob = null;
+function getReader() {
+  if (!bySound() || readerJob) return readerJob;
+  reader.state = 'loading';
+  readerJob = prepare((part) => { reader.part = part; showReader(); })
+    .then(() => { reader.state = 'ready'; }, (err) => { console.error(err); reader.state = 'failed'; readerJob = null; })
+    .then(showReader);
+  return readerJob;
+}
+const readerText = () => (reader.state === 'loading' ? (reader.part ? `Getting the speech reader: ${Math.round(reader.part * 100)}%` : 'Opening the speech reader…')
+  : reader.state === 'failed' ? 'The speech reader could not be loaded.' : '');
+function showReader() {
+  const box = $('engineInfo');
+  if (box) box.innerHTML = !bySound() ? '' : `<p class="hint">Your voice is turned into text on this phone, a few seconds after you tap stop. It is free, and the sound is never sent or kept. The first time, about 90 MB is downloaded, so use Wi-Fi and keep Jotbox open.</p>${
+    reader.state === 'ready' ? '<p><b>Ready to use</b></p>' : `<p>${readerText()}</p>${reader.state === 'loading' ? `<progress max="1" value="${reader.part}"></progress>` : '<button class="link" data-act="get-reader">Download it now</button>'}`}`;
+  if (writing.size && reader.state === 'loading') writing.forEach((w) => { w.m.msg.textContent = readerText(); });
+}
 
 /* ---------- Calendar ---------- */
 const cal = { view: prefs.get('view'), date: ymd(new Date()), picking: false };
@@ -334,9 +358,70 @@ async function keepAwake(on) {
 document.addEventListener('visibilitychange', () => { // leaving the app cuts the microphone off
   if (!document.hidden && listening) { keepAwake(true); listening.renew(); }
 });
-const runText = () => `Recording${mic !== MICS.task ? '' : draft.listing ? ' items. Pause after each one' : draft.items.length ? ' the header' : ''}. Tap the button to stop.`;
+const runText = () => `Recording${mic !== MICS.task ? '' : draft.listing ? (bySound() ? ' items. Say "and" between them' : ' items. Pause after each one') : draft.items.length ? ' the header' : ''}. Tap the button to stop.`;
+/* Recordings whose words are still being written down */
+const writing = new Set();
+let form = 0; // counts closed forms, so late words never land in the next one
+function startSound() {
+  const m = mic, mine = form;
+  m.msg.textContent = 'Turning the microphone on…';
+  const fails = (reason) => {
+    if (mic === m) { listening = null; micState(false); }
+    m.msg.textContent = reason === 'not-allowed' ? `The microphone isn't on here. If you just allowed it, tap the mic again. Otherwise: ${KEYBOARD_TIP}`
+      : reason === 'interrupted' ? 'The phone stopped the recording. Tap the mic to carry on.' : `The microphone could not be used (${reason}).`;
+  };
+  listening = recordSound({
+    lang: prefs.get('voice'),
+    limit: 30 * 60e3,
+    onStart() { micState(true); m.msg.textContent = runText(); getReader(); },
+    onFail: fails,
+    onLimit() { listening = null; micState(false); },
+    onPart(text) {
+      const listed = m === MICS.task && draft.listing, job = { m };
+      writing.add(job);
+      job.done = text.then((t) => {
+        if (form !== mine) return;
+        writing.delete(job);
+        if (t) putWords(m, t, listed);
+        if (!(listening && mic === m) && ![...writing].some((w) => w.m === m)) m.msg.textContent = t ? 'Done. Tap the mic to add more, or save.' : 'No words were heard. Tap the mic to try again.';
+      }).catch((err) => {
+        console.error(err);
+        writing.delete(job);
+        if (form === mine) m.msg.textContent = `The words could not be written down (${err.message}). You can change the way of recording in Settings.`;
+      });
+    },
+  });
+}
+/** Adds finished words where they belong: to the list, to its header, or to the box they were spoken into. */
+function putWords(m, text, listed) {
+  if (listed) return listWords(text.replace(/[.!?]+\s+/g, '\n'));
+  if (m === MICS.task && draft.listing) { draft.title = `${draft.title} ${text}`.trim(); return setListing(true); }
+  const old = m.box.value.trim();
+  if (m === MICS.name || (m === MICS.task && !/[.!?]\s/.test(text))) text = text.replace(/\.$/, ''); // a short note needs no full stop
+  m.box.value = old ? `${old} ${text}` : text;
+  m.box.scrollTop = m.box.scrollHeight;
+  if (m === MICS.task) autoSort();
+}
+function stopSound() {
+  const was = listening;
+  listening = null;
+  micState(false);
+  mic.msg.textContent = 'Writing it down…';
+  was.stop();
+  if (!writing.size) mic.msg.textContent = '';
+  else if (reader.state === 'loading') mic.msg.textContent = readerText();
+}
+/** Before saving: lets a recording finish, so its words are saved too. Resolves false if the form was closed meanwhile. */
+async function finishWriting() {
+  const mine = form;
+  if (listening?.sound) stopSound();
+  while (writing.size && form === mine) await Promise.race([...writing].map((w) => w.done));
+  return form === mine;
+}
+
 function startVoice(which = MICS.task) {
   mic = which;
+  if (bySound()) return startSound();
   const { btn, box, msg } = mic, listing = () => mic === MICS.task && draft.listing;
   const run = runText;
   if (!canListen) { msg.textContent = `This browser can't listen directly. ${KEYBOARD_TIP}`; return; }
@@ -377,11 +462,17 @@ function cancelVoice() {
   mic.msg.textContent = '';
 }
 /** When a form closes: no more recording, and the microphone goes back to the phone. */
-function endVoice() { clearTimeout(itemTimer); cancelVoice(); letGo(); }
-document.addEventListener('visibilitychange', () => { if (document.hidden && !listening) letGo(); });
+function endVoice() { clearTimeout(itemTimer); cancelVoice(); letGo(); letGoMic(); form++; writing.clear(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden && !listening) { letGo(); letGoMic(); } });
 let itemTimer;
 for (const m of Object.values(MICS)) {
   m.btn.onclick = () => {
+    if (listening?.sound) {
+      const same = mic === m;
+      stopSound();
+      if (!same) startVoice(m);
+      return;
+    }
     if (listening && m.btn.classList.contains('on')) { micState(false); m.msg.textContent = 'Stopping…'; listening.stop(); return; }
     if (listening) { // the other microphone is on, or this one is still collecting its last words: finish that first
       const old = mic;
@@ -419,13 +510,18 @@ function addItems() {
   const box = $('taskText'), items = splitItems(box.value).map((t) => ({ id: uid(), text: t, done: false }));
   box.value = '';
   if (listening && mic === MICS.task) { listening.restart(); before = ''; }
+  addToList(items);
+}
+function addToList(items) {
   if (!items.length) return;
   draft.items.push(...items);
-  showItems();
+  setListing(draft.listing);
   autoSort();
 }
+const listWords = (text) => addToList(splitItems(text).map((t) => ({ id: uid(), text: t, done: false })));
 $('itemize').onclick = () => {
   const box = $('taskText'), here = listening && mic === MICS.task;
+  if (here && listening.sound) listening.cut(); // what was said so far belongs to the old mode
   clearTimeout(itemTimer);
   if (!draft.listing) {
     const first = !draft.items.length; // the first time, the box is turned into items; later it holds the header
@@ -453,6 +549,7 @@ $('taskDlg').addEventListener('close', endVoice);
 $('taskCats').onclick = (e) => { const b = e.target.closest('button'); if (b) { draft.catTouched = true; pickCat(b.dataset.id); } };
 $('taskForm').onsubmit = async (e) => {
   e.preventDefault();
+  if (!await finishWriting()) return;
   if (draft.listing) addItems();
   const items = draft.items.map((i) => ({ ...i, text: i.text.trim() })).filter((i) => i.text);
   const text = (draft.listing ? draft.title : $('taskText').value.trim()) || (items.length ? listName() : '');
@@ -598,6 +695,7 @@ $('camFile').onchange = $('libFile').onchange = (e) => {
 };
 $('recForm').onsubmit = async (e) => {
   e.preventDefault();
+  if (!await finishWriting()) return;
   await photoJob;
   if (!$('recDlg').open) return; // closed, or already saved by a first tap
   const title = $('recName').value.trim(), date = $('recDate').value, time = $('recTime').value;
@@ -697,6 +795,7 @@ $('dueOpen').onclick = () => { $('dueDlg').close(); openReceipt(find('receipts',
 /* ---------- Taps ---------- */
 let ticking = Promise.resolve(); // ticks are saved in the order they were tapped
 const actions = {
+  'get-reader': () => { getReader(); showReader(); },
   home: () => { location.hash = ''; },
   menu: openMenu,
   options: () => { location.hash = 'options'; },
