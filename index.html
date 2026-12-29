@@ -103,7 +103,10 @@
       <label class="filebtn">Choose photo<input type="file" id="libFile" accept="image/*"></label>
     </div>
     <p id="scanMsg" class="hint" role="status"></p>
-    <label>What is it for?<input id="recName" maxlength="120" required autocomplete="off" placeholder="Phone repair pickup"></label>
+    <div class="field"><label for="recName">What is it for?</label>
+      <div class="say"><input id="recName" maxlength="500" required autocomplete="off" placeholder="Phone repair pickup">
+        <button type="button" class="mic small" id="nameMic" aria-label="Speak what it is for"><svg class="go" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg class="halt" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button></div>
+      <p id="nameClock" aria-hidden="true" hidden></p><p id="nameMsg" class="hint" role="status"></p></div>
     <div class="pair">
       <label>Appointment date<input type="date" id="recDate"></label>
       <label>Time<input type="time" id="recTime"></label>
